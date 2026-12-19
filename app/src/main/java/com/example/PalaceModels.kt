@@ -66,6 +66,7 @@ data class PalaceUiState(
     val streak: Int = 0,
     val mode: PalaceMode = PalaceMode.EXPLORE,
     val showExploreVisualAids: Boolean = true,
+    val isSfxMuted: Boolean = false,
     val selectedExploreLocusId: Int? = null,
     val walkSession: WalkSessionState = WalkSessionState(),
     val isTtsReady: Boolean = false,

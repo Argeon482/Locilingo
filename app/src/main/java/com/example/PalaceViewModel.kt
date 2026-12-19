@@ -14,6 +14,9 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
     private val _uiState = MutableStateFlow(PalaceUiState())
     val uiState: StateFlow<PalaceUiState> = _uiState.asStateFlow()
 
+    val gameEngine = KitchenGameEngine()
+    private val foleySoundEngine = FoleySoundEngine(application)
+
     private val ttsManager = TtsManager(application) { isReady, isSpeaking, errorMessage ->
         _uiState.update { state ->
             state.copy(
@@ -26,10 +29,12 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         val saved = storage.load()
+        foleySoundEngine.setMuted(saved.isSfxMuted)
         _uiState.update { state ->
             state.copy(
                 progressMap = saved.progressMap,
-                streak = saved.streak
+                streak = saved.streak,
+                isSfxMuted = saved.isSfxMuted
             )
         }
     }
@@ -49,7 +54,40 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /**
+     * Direct furniture tap on the 2D kitchen canvas: triggers the prop's spring physics action,
+     * particle burst, and synthesized foley sound effect anytime!
+     */
+    fun onFurnitureTapped(locusId: Int) {
+        val state = _uiState.value
+        val locus = state.loci.find { it.id == locusId } ?: return
+
+        if (state.mode == PalaceMode.EXPLORE) {
+            val sound = gameEngine.triggerObject(locusId, forceActive = false)
+            foleySoundEngine.play(sound)
+            val actionFeedback = when (locusId) {
+                1 -> if (gameEngine.doorOpen) "Door swung open · Tap Pin #1 to study" else "Door closed"
+                2 -> if (gameEngine.windowOpen) "Window opened · Fresh vent breeze!" else "Window closed"
+                3 -> if (gameEngine.fridgeOpen) "Fridge humming · Icy chill!" else "Fridge closed"
+                4 -> if (gameEngine.stoveLit) "Stove lit · Giant pot simmering!" else "Stove off"
+                5 -> if (gameEngine.sinkRunning) "Sink running · Scrubbing dishes!" else "Sink turned off"
+                6 -> if (gameEngine.coffeeWarm) "Hot coffee poured · Warm palms!" else "Coffee mug resting"
+                else -> "${locus.landmark} · Tap Pin #${locus.id} to study"
+            }
+            _uiState.update { it.copy(statusNotice = actionFeedback) }
+        } else if (locusId == state.walkSession.activeLocusId) {
+            if (state.walkSession.isAnswerRevealed) {
+                val sound = gameEngine.triggerObject(locusId, forceActive = false)
+                foleySoundEngine.play(sound)
+            } else {
+                showWalkHint()
+            }
+        }
+    }
+
     fun openExplorePin(locusId: Int) {
+        val sound = gameEngine.triggerObject(locusId, forceActive = true)
+        foleySoundEngine.play(sound)
         _uiState.update { state ->
             state.copy(
                 selectedExploreLocusId = locusId,
@@ -65,6 +103,18 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleExploreVisualAids() {
         _uiState.update { it.copy(showExploreVisualAids = !it.showExploreVisualAids) }
+    }
+
+    fun toggleSfxMuted() {
+        val nextMuted = !_uiState.value.isSfxMuted
+        foleySoundEngine.setMuted(nextMuted)
+        storage.saveSfxMuted(nextMuted)
+        _uiState.update {
+            it.copy(
+                isSfxMuted = nextMuted,
+                statusNotice = if (nextMuted) "Sound effects muted" else "Sound effects on"
+            )
+        }
     }
 
     fun toggleMastered(locusId: Int) {
@@ -110,6 +160,7 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         ttsManager.stop()
+        gameEngine.resetInteractiveStatesForRecall()
         _uiState.update { current ->
             current.copy(
                 mode = PalaceMode.WALK_RECALL,
@@ -131,6 +182,9 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun showWalkHint() {
+        val activeId = _uiState.value.walkSession.activeLocusId ?: return
+        val sound = gameEngine.triggerObject(activeId, forceActive = true)
+        foleySoundEngine.play(sound)
         _uiState.update { state ->
             state.copy(
                 walkSession = state.walkSession.copy(isHintShown = true),
@@ -140,6 +194,11 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun revealWalkAnswer() {
+        val activeId = _uiState.value.walkSession.activeLocusId
+        if (activeId != null && !_uiState.value.walkSession.isHintShown) {
+            val sound = gameEngine.triggerObject(activeId, forceActive = true)
+            foleySoundEngine.play(sound)
+        }
         _uiState.update { state ->
             state.copy(
                 walkSession = state.walkSession.copy(
@@ -173,6 +232,7 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
         val completed = nextIndex >= session.queue.size
 
         ttsManager.stop()
+        gameEngine.resetInteractiveStatesForRecall()
         _uiState.update { state ->
             state.copy(
                 progressMap = updatedMap,
@@ -206,11 +266,11 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
         val resetStreak = 0
         storage.save(updatedMap, resetStreak)
 
-        // Append this locus to the end of the current walk so it is revisited before completing.
         val updatedQueue = session.queue + activeId
         val nextIndex = session.currentIndex + 1
 
         ttsManager.stop()
+        gameEngine.resetInteractiveStatesForRecall()
         _uiState.update { state ->
             state.copy(
                 progressMap = updatedMap,
@@ -236,9 +296,7 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(statusNotice = null) }
     }
 
-    private fun defaultWalkFilter(): WalkFilter {
-        return WalkFilter.ALL
-    }
+    private fun defaultWalkFilter(): WalkFilter = WalkFilter.ALL
 
     private fun computeNextReviewTimestamp(reviewCount: Int): Long {
         val days = when {
@@ -253,5 +311,6 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
     override fun onCleared() {
         super.onCleared()
         ttsManager.shutdown()
+        foleySoundEngine.release()
     }
 }

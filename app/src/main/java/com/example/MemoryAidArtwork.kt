@@ -442,7 +442,7 @@ private fun DrawScope.drawZoomedMemoryVignette(locusId: Int, phase: Float) {
     }
 }
 
-private fun DrawScope.drawBrassPorthole(
+internal fun DrawScope.drawBrassPorthole(
     center: Offset,
     radius: Float,
     phase: Float

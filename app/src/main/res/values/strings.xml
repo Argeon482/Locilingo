@@ -4,8 +4,10 @@
     <string name="room_subtitle">La Cocina Soleada</string>
     <string name="mode_explore">Explore</string>
     <string name="mode_walk_recall">Walk &amp; Recall</string>
-    <string name="explore_hint">Pinch to zoom, drag to roam, or tap any pin</string>
+    <string name="explore_hint">Tap any object to play, or tap a pin to study</string>
     <string name="reset_view">Reset View</string>
+    <string name="sfx_mute_cd">Mute sound effects</string>
+    <string name="sfx_unmute_cd">Unmute sound effects</string>
     <string name="streak_label">Streak</string>
     <string name="mastered_progress">%1$d/%2$d familiar</string>
     <string name="pin_badge">Pin #%1$d</string>

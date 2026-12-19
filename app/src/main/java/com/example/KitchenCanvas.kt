@@ -16,6 +16,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,11 +42,11 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,10 +58,12 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -69,6 +72,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.LocalLociGenderColors
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -77,17 +81,34 @@ import kotlin.math.roundToInt
 fun KitchenCanvas(
     loci: List<LocusItem>,
     progressMap: Map<Int, LocusProgress>,
+    engine: KitchenGameEngine,
     mode: PalaceMode,
     activeWalkLocusId: Int?,
     isWalkCompleted: Boolean,
     visibleMemoryAidIds: Set<Int>,
     showExploreVisualAids: Boolean,
     onToggleExploreVisualAids: () -> Unit,
+    onFurnitureTapped: (Int) -> Unit,
     onPinTapped: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
+    val backdropBitmap = ImageBitmap.imageResource(id = R.drawable.img_sunlit_kitchen_backdrop_1797702241592)
+
+    // 60fps real-time simulation loop updating spring physics and particle emitters
+    LaunchedEffect(engine) {
+        var lastFrameNanos = 0L
+        while (isActive) {
+            withFrameNanos { now ->
+                if (lastFrameNanos != 0L) {
+                    val dt = (now - lastFrameNanos) / 1_000_000_000f
+                    engine.step(dt)
+                }
+                lastFrameNanos = now
+            }
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -96,8 +117,8 @@ fun KitchenCanvas(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFFF3E2C7),
-                        Color(0xFFE7CCA7)
+                        Color(0xFF472C1A),
+                        Color(0xFF6B4226)
                     )
                 )
             )
@@ -105,11 +126,11 @@ fun KitchenCanvas(
         val viewportWidthPx = with(density) { maxWidth.toPx() }
         val viewportHeightPx = with(density) { maxHeight.toPx() }
 
-        // Compute centered kitchen room rect that keeps natural 1.05:1 proportions
-        val paddingPx = with(density) { 8.dp.toPx() }
+        // Compute centered kitchen stage rect preserving natural storybook proportions
+        val paddingPx = with(density) { 4.dp.toPx() }
         val availW = (viewportWidthPx - paddingPx * 2f).coerceAtLeast(1f)
         val availH = (viewportHeightPx - paddingPx * 2f).coerceAtLeast(1f)
-        val roomAspect = 1.04f
+        val roomAspect = 1.02f
         val roomWidth: Float
         val roomHeight: Float
         if (availW / availH > roomAspect) {
@@ -152,7 +173,6 @@ fun KitchenCanvas(
                     val pinBaseY = roomRect.top + targetLocus.normalizedY * roomRect.height
                     val centerX = viewportWidthPx / 2f
                     val centerY = viewportHeightPx / 2f
-                    // Keep active pin centered horizontally and comfortably visible vertically
                     val desiredOffset = clampOffset(
                         x = (centerX - pinBaseX) * targetScale,
                         y = (centerY - pinBaseY) * targetScale,
@@ -215,25 +235,32 @@ fun KitchenCanvas(
             ),
             label = "idle_glow"
         )
-        val aidAnimPhase by infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "aid_anim_phase"
-        )
 
         val isSpotlightActive = mode == PalaceMode.WALK_RECALL && !isWalkCompleted && activeWalkLocusId != null
         val activeLocus = remember(loci, activeWalkLocusId) {
             loci.find { it.id == activeWalkLocusId }
         }
 
-        // Gesture layer + procedurally drawn sunlit kitchen Canvas
+        // Combined pinch/pan + direct furniture tap hit-test layer
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .pointerInput(viewportWidthPx, viewportHeightPx, roomRect) {
+                    detectTapGestures { tapOffset ->
+                        val scale = scaleAnim.value
+                        val ox = offsetXAnim.value
+                        val oy = offsetYAnim.value
+                        val baseX = (tapOffset.x - viewportWidthPx / 2f - ox) / scale + viewportWidthPx / 2f
+                        val baseY = (tapOffset.y - viewportHeightPx / 2f - oy) / scale + viewportHeightPx / 2f
+                        val nx = (baseX - roomRect.left) / roomRect.width
+                        val ny = (baseY - roomRect.top) / roomRect.height
+                        if (nx in 0f..1f && ny in 0f..1f) {
+                            engine.hitTestFurniture(nx, ny)?.let { hitLocusId ->
+                                onFurnitureTapped(hitLocusId)
+                            }
+                        }
+                    }
+                }
                 .pointerInput(viewportWidthPx, viewportHeightPx) {
                     detectTransformGestures { _, pan, zoom, _ ->
                         val nextScale = (scaleAnim.value * zoom).coerceIn(1f, 2.5f)
@@ -263,13 +290,18 @@ fun KitchenCanvas(
                         translationY = currentOffsetY
                     }
             ) {
-                drawSunlitKitchenRoom(
-                    room = roomRect,
-                    loci = loci,
-                    showMemoryTrail = mode == PalaceMode.WALK_RECALL,
-                    visibleMemoryAidIds = visibleMemoryAidIds,
-                    aidAnimPhase = aidAnimPhase
-                )
+                // Subscribe Canvas draw phase cleanly to 60fps simulation tick
+                val tick = engine.frameTick
+                if (tick >= 0L) {
+                    drawSunlitKitchenRoom(
+                        room = roomRect,
+                        backdrop = backdropBitmap,
+                        loci = loci,
+                        engine = engine,
+                        showMemoryTrail = mode == PalaceMode.WALK_RECALL,
+                        visibleMemoryAidIds = visibleMemoryAidIds
+                    )
+                }
             }
 
             // Dimming overlay with soft warm spotlight cutout in Walk & Recall mode
@@ -280,7 +312,7 @@ fun KitchenCanvas(
                     viewportWidthPx / 2f + currentOffsetX
                 val screenPinY = (pinBaseY - viewportHeightPx / 2f) * currentScale +
                     viewportHeightPx / 2f + currentOffsetY
-                val spotlightRadius = min(roomWidth, roomHeight) * 0.21f * currentScale
+                val spotlightRadius = min(roomWidth, roomHeight) * 0.22f * currentScale
 
                 Canvas(
                     modifier = Modifier
@@ -302,7 +334,6 @@ fun KitchenCanvas(
                         radius = spotlightRadius,
                         blendMode = BlendMode.DstOut
                     )
-                    // Animated pulsing golden beacon ring around active anchor
                     val ringRadius = (26.dp.toPx() + pulseProgress * 34.dp.toPx())
                     val ringAlpha = (1f - pulseProgress) * 0.85f
                     drawCircle(
@@ -470,7 +501,7 @@ private fun LocusPinMarker(
     }
 
     val pinAlpha = if (isDimmed) 0.28f else 1f
-    val visualSize = if (isActiveWalkPin) 38.dp else 31.dp
+    val visualSize = if (isActiveWalkPin) 38.dp else 30.dp
 
     Box(
         contentAlignment = Alignment.Center,
@@ -491,7 +522,6 @@ private fun LocusPinMarker(
                 }
             )
     ) {
-        // Warm outer halo glow
         if (!isDimmed) {
             Box(
                 modifier = Modifier
@@ -511,7 +541,6 @@ private fun LocusPinMarker(
             )
         }
 
-        // Core circular pin badge
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -536,7 +565,6 @@ private fun LocusPinMarker(
             )
         }
 
-        // Small emerald checkmark badge when mastered
         if (isMastered && !isDimmed) {
             Box(
                 contentAlignment = Alignment.Center,

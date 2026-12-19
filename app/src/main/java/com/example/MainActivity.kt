@@ -33,11 +33,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -102,7 +105,9 @@ fun LociLingoScreen(
             PalaceTopBar(
                 streak = uiState.streak,
                 masteredCount = uiState.masteredCount,
-                totalCount = uiState.loci.size
+                totalCount = uiState.loci.size,
+                isSfxMuted = uiState.isSfxMuted,
+                onToggleSfxMuted = viewModel::toggleSfxMuted
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -154,12 +159,14 @@ fun LociLingoScreen(
                             KitchenCanvas(
                                 loci = uiState.loci,
                                 progressMap = uiState.progressMap,
+                                engine = viewModel.gameEngine,
                                 mode = uiState.mode,
                                 activeWalkLocusId = uiState.walkSession.activeLocusId,
                                 isWalkCompleted = uiState.walkSession.isCompleted,
                                 visibleMemoryAidIds = visibleMemoryAidIds,
                                 showExploreVisualAids = uiState.showExploreVisualAids,
                                 onToggleExploreVisualAids = viewModel::toggleExploreVisualAids,
+                                onFurnitureTapped = viewModel::onFurnitureTapped,
                                 onPinTapped = { id ->
                                     if (uiState.mode == PalaceMode.EXPLORE) {
                                         viewModel.openExplorePin(id)
@@ -206,12 +213,14 @@ fun LociLingoScreen(
                             KitchenCanvas(
                                 loci = uiState.loci,
                                 progressMap = uiState.progressMap,
+                                engine = viewModel.gameEngine,
                                 mode = uiState.mode,
                                 activeWalkLocusId = uiState.walkSession.activeLocusId,
                                 isWalkCompleted = uiState.walkSession.isCompleted,
                                 visibleMemoryAidIds = visibleMemoryAidIds,
                                 showExploreVisualAids = uiState.showExploreVisualAids,
                                 onToggleExploreVisualAids = viewModel::toggleExploreVisualAids,
+                                onFurnitureTapped = viewModel::onFurnitureTapped,
                                 onPinTapped = { id ->
                                     if (uiState.mode == PalaceMode.EXPLORE) {
                                         viewModel.openExplorePin(id)
@@ -304,7 +313,9 @@ private fun ModeActionPanel(
 private fun PalaceTopBar(
     streak: Int,
     masteredCount: Int,
-    totalCount: Int
+    totalCount: Int,
+    isSfxMuted: Boolean,
+    onToggleSfxMuted: () -> Unit
 ) {
     val genderColors = LocalLociGenderColors.current
     Row(
@@ -330,9 +341,32 @@ private fun PalaceTopBar(
         }
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Sound Effects Mute / Unmute toggle (48.dp touch target)
+            IconButton(
+                onClick = onToggleSfxMuted,
+                modifier = Modifier.testTag("sfx_mute_button")
+            ) {
+                Icon(
+                    imageVector = if (isSfxMuted) {
+                        Icons.AutoMirrored.Rounded.VolumeOff
+                    } else {
+                        Icons.AutoMirrored.Rounded.VolumeUp
+                    },
+                    contentDescription = stringResource(
+                        if (isSfxMuted) R.string.sfx_unmute_cd else R.string.sfx_mute_cd
+                    ),
+                    tint = if (isSfxMuted) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
             // Mastered counter pill
             Surface(
                 shape = RoundedCornerShape(50),
