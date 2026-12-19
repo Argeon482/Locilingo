@@ -1,0 +1,6 @@
+{
+  "name": "LociLingo",
+  "description": "A 2D spatial memory palace app for learning Spanish vocabulary in a sunlit illustrated kitchen with audio pronunciation and spaced-repetition recall.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

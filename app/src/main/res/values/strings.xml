@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">LociLingo</string>
+    <string name="room_title">The Sunlit Kitchen</string>
+    <string name="room_subtitle">La Cocina Soleada</string>
+    <string name="mode_explore">Explore</string>
+    <string name="mode_walk_recall">Walk &amp; Recall</string>
+    <string name="explore_hint">Pinch to zoom, drag to roam, or tap any pin</string>
+    <string name="reset_view">Reset View</string>
+    <string name="streak_label">Streak</string>
+    <string name="mastered_progress">%1$d/%2$d familiar</string>
+    <string name="pin_badge">Pin #%1$d</string>
+    <string name="pin_landmark_header">Pin #%1$d: %2$s</string>
+    <string name="gender_masculine">Masculine · el</string>
+    <string name="gender_feminine">Feminine · la</string>
+    <string name="memory_hook_label">Memory Hook</string>
+    <string name="example_phrase_label">In Context</string>
+    <string name="mark_familiar">Mark as Familiar</string>
+    <string name="marked_familiar">Familiar</string>
+    <string name="speak_word_cd">Pronounce Spanish word</string>
+    <string name="speak_phrase_cd">Pronounce example sentence</string>
+    <string name="close_sheet_cd">Close vocabulary card</string>
+    <string name="recall_prompt">What is the Spanish word anchored here?</string>
+    <string name="hear_audio_hint">Hear Audio Hint</string>
+    <string name="reveal_answer">Reveal Answer</string>
+    <string name="still_fuzzy">Still Fuzzy</string>
+    <string name="got_it">Got It</string>
+    <string name="walk_filter_all">All 10</string>
+    <string name="walk_filter_unmastered">Unmastered (%1$d)</string>
+    <string name="walk_step_counter">Stop %1$d of %2$d</string>
+    <string name="walk_complete_title">Kitchen Walk Complete!</string>
+    <string name="walk_complete_subtitle">You anchored every stop through La Cocina.</string>
+    <string name="walk_again">Walk Again</string>
+    <string name="back_to_explore">Explore Room</string>
+    <string name="tts_unavailable_notice">Spanish voice unavailable on this device</string>
+    <string name="requeued_notice">Queued for the end of this walk</string>
+</resources>
