@@ -16,7 +16,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 internal fun DrawScope.drawSunlitKitchenRoom(
     room: Rect,
     loci: List<LocusItem>,
-    showMemoryTrail: Boolean
+    showMemoryTrail: Boolean,
+    visibleMemoryAidIds: Set<Int> = emptySet(),
+    aidAnimPhase: Float = 0f
 ) {
     val w = room.width
     val h = room.height
@@ -33,10 +35,21 @@ internal fun DrawScope.drawSunlitKitchenRoom(
     drawCounterAndGasStove(room)
     drawStoneSink(room)
     drawCoffeeCounter(room)
-    drawFrontDoor(room)
+    drawFrontDoor(room, isOpenWithPortholeAid = 1 in visibleMemoryAidIds)
     drawDiningTableAndFruitBowl(room)
     drawWoodenChair(room)
     drawWindowSunbeams(room)
+
+    // Contextual visual memory aids anchored directly on their furniture landmarks
+    for (locus in loci) {
+        if (locus.id in visibleMemoryAidIds) {
+            drawCanvasMemoryAid(
+                locusId = locus.id,
+                room = room,
+                phase = aidAnimPhase
+            )
+        }
+    }
 
     if (showMemoryTrail && loci.size > 1) {
         val trailPath = Path().apply {
@@ -839,21 +852,15 @@ private fun DrawScope.drawCoffeeCounter(room: Rect) {
     )
 }
 
-private fun DrawScope.drawFrontDoor(room: Rect) {
+private fun DrawScope.drawFrontDoor(
+    room: Rect,
+    isOpenWithPortholeAid: Boolean = false
+) {
     // Landmark #1: Front Door at (0.12, 0.72)
     val w = room.width
     val h = room.height
     val ox = room.left
     val oy = room.top
-
-    // Angled wooden entrance door on left foreground wall
-    val doorPath = Path().apply {
-        moveTo(ox + w * 0.035f, oy + h * 0.54f)
-        lineTo(ox + w * 0.175f, oy + h * 0.51f)
-        lineTo(ox + w * 0.175f, oy + h * 0.875f)
-        lineTo(ox + w * 0.035f, oy + h * 0.935f)
-        close()
-    }
 
     // Door frame
     val framePath = Path().apply {
@@ -865,46 +872,108 @@ private fun DrawScope.drawFrontDoor(room: Rect) {
     }
     drawPath(path = framePath, color = Color(0xFF5D3A22))
 
-    // Solid oak door leaf
-    drawPath(
-        path = doorPath,
-        brush = Brush.verticalGradient(
-            colors = listOf(Color(0xFFA76A3F), Color(0xFF834E2A)),
-            startY = oy + h * 0.51f,
-            endY = oy + h * 0.935f
+    if (isOpenWithPortholeAid) {
+        // Warm sunlit doorway opening behind the swung-open door
+        val openingPath = Path().apply {
+            moveTo(ox + w * 0.035f, oy + h * 0.54f)
+            lineTo(ox + w * 0.175f, oy + h * 0.51f)
+            lineTo(ox + w * 0.175f, oy + h * 0.875f)
+            lineTo(ox + w * 0.035f, oy + h * 0.935f)
+            close()
+        }
+        drawPath(
+            path = openingPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(Color(0xFFFFE59E), Color(0xFFFFF4CC)),
+                startY = oy + h * 0.51f,
+                endY = oy + h * 0.935f
+            )
         )
-    )
+        // Golden light spilling onto the kitchen tiles from the open doorway
+        val floorLightSpill = Path().apply {
+            moveTo(ox + w * 0.035f, oy + h * 0.935f)
+            lineTo(ox + w * 0.175f, oy + h * 0.875f)
+            lineTo(ox + w * 0.28f, oy + h * 0.91f)
+            lineTo(ox + w * 0.14f, oy + h * 0.98f)
+            close()
+        }
+        drawPath(floorLightSpill, Color(0x4DFFE28A))
 
-    // Upper & lower recessed wooden panels
-    val upperPanel = Path().apply {
-        moveTo(ox + w * 0.056f, oy + h * 0.575f)
-        lineTo(ox + w * 0.152f, oy + h * 0.555f)
-        lineTo(ox + w * 0.152f, oy + h * 0.685f)
-        lineTo(ox + w * 0.056f, oy + h * 0.715f)
-        close()
-    }
-    val lowerPanel = Path().apply {
-        moveTo(ox + w * 0.056f, oy + h * 0.745f)
-        lineTo(ox + w * 0.152f, oy + h * 0.720f)
-        lineTo(ox + w * 0.152f, oy + h * 0.845f)
-        lineTo(ox + w * 0.056f, oy + h * 0.885f)
-        close()
-    }
-    drawPath(path = upperPanel, color = Color(0xFF6B3D1F), style = Stroke(width = w * 0.004f))
-    drawPath(path = lowerPanel, color = Color(0xFF6B3D1F), style = Stroke(width = w * 0.004f))
+        // Oak door swung inward into the room (porthole aid draws centered on this open leaf)
+        val openDoorPath = Path().apply {
+            moveTo(ox + w * 0.085f, oy + h * 0.528f)
+            lineTo(ox + w * 0.215f, oy + h * 0.555f)
+            lineTo(ox + w * 0.215f, oy + h * 0.895f)
+            lineTo(ox + w * 0.085f, oy + h * 0.915f)
+            close()
+        }
+        drawPath(
+            path = openDoorPath,
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color(0xFFA76A3F), Color(0xFF7B4724)),
+                startX = ox + w * 0.085f,
+                endX = ox + w * 0.215f
+            )
+        )
+        drawPath(
+            path = openDoorPath,
+            color = Color(0xFF5D351A),
+            style = Stroke(width = w * 0.004f)
+        )
+        // Brass doorknob near outer edge of the swung-open door
+        drawCircle(
+            color = Color(0xFFE6BA63),
+            radius = w * 0.009f,
+            center = Offset(ox + w * 0.198f, oy + h * 0.735f)
+        )
+    } else {
+        // Closed oak wooden entrance door
+        val doorPath = Path().apply {
+            moveTo(ox + w * 0.035f, oy + h * 0.54f)
+            lineTo(ox + w * 0.175f, oy + h * 0.51f)
+            lineTo(ox + w * 0.175f, oy + h * 0.875f)
+            lineTo(ox + w * 0.035f, oy + h * 0.935f)
+            close()
+        }
+        drawPath(
+            path = doorPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(Color(0xFFA76A3F), Color(0xFF834E2A)),
+                startY = oy + h * 0.51f,
+                endY = oy + h * 0.935f
+            )
+        )
 
-    // Brass doorknob
-    drawCircle(
-        color = Color(0xFFE6BA63),
-        radius = w * 0.011f,
-        center = Offset(ox + w * 0.148f, oy + h * 0.715f)
-    )
-    drawCircle(
-        color = Color(0xFF8C6223),
-        radius = w * 0.011f,
-        center = Offset(ox + w * 0.148f, oy + h * 0.715f),
-        style = Stroke(width = w * 0.0025f)
-    )
+        val upperPanel = Path().apply {
+            moveTo(ox + w * 0.056f, oy + h * 0.575f)
+            lineTo(ox + w * 0.152f, oy + h * 0.555f)
+            lineTo(ox + w * 0.152f, oy + h * 0.685f)
+            lineTo(ox + w * 0.056f, oy + h * 0.715f)
+            close()
+        }
+        val lowerPanel = Path().apply {
+            moveTo(ox + w * 0.056f, oy + h * 0.745f)
+            lineTo(ox + w * 0.152f, oy + h * 0.720f)
+            lineTo(ox + w * 0.152f, oy + h * 0.845f)
+            lineTo(ox + w * 0.056f, oy + h * 0.885f)
+            close()
+        }
+        drawPath(path = upperPanel, color = Color(0xFF6B3D1F), style = Stroke(width = w * 0.004f))
+        drawPath(path = lowerPanel, color = Color(0xFF6B3D1F), style = Stroke(width = w * 0.004f))
+
+        // Brass doorknob
+        drawCircle(
+            color = Color(0xFFE6BA63),
+            radius = w * 0.011f,
+            center = Offset(ox + w * 0.148f, oy + h * 0.715f)
+        )
+        drawCircle(
+            color = Color(0xFF8C6223),
+            radius = w * 0.011f,
+            center = Offset(ox + w * 0.148f, oy + h * 0.715f),
+            style = Stroke(width = w * 0.0025f)
+        )
+    }
 }
 
 private fun DrawScope.drawDiningTableAndFruitBowl(room: Rect) {

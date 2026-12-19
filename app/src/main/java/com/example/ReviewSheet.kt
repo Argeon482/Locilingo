@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay
@@ -160,7 +161,15 @@ fun ExploreLocusBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Dedicated zoomed-in visual memory aid scene
+            LocusMemorySceneCard(
+                locus = locus,
+                height = 134.dp
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Sensory / Action Memory Hook card
             MemoryHookCard(
@@ -237,7 +246,7 @@ fun WalkRecallCard(
     session: WalkSessionState,
     unmasteredCount: Int,
     onChangeFilter: (WalkFilter) -> Unit,
-    onHearHint: () -> Unit,
+    onShowMemoryHint: () -> Unit,
     onRevealAnswer: () -> Unit,
     onSpeakText: (String) -> Unit,
     onStillFuzzy: () -> Unit,
@@ -314,7 +323,11 @@ fun WalkRecallCard(
                 label = "recall_reveal"
             ) { revealed ->
                 if (!revealed) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                    ) {
                         Text(
                             text = stringResource(R.string.pin_landmark_header, locus.id, locus.landmark),
                             style = MaterialTheme.typography.headlineSmall,
@@ -326,30 +339,112 @@ fun WalkRecallCard(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+
+                        // Non-spoiler Memory Hint: reveals the visual scene, sensory hook, and el/la clue without the Spanish answer
+                        if (session.isHintShown) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = containerColor.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("walk_memory_hint_box")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Lightbulb,
+                                                contentDescription = null,
+                                                tint = accentColor,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = stringResource(R.string.hint_active_label),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = accentColor
+                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = MaterialTheme.colorScheme.surface
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.hint_article_clue, locus.article),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = accentColor,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+
+                                    LocusMemorySceneCard(
+                                        locus = locus,
+                                        height = 96.dp
+                                    )
+
+                                    Text(
+                                        text = buildAnnotatedString {
+                                            val idx = locus.memoryHook.indexOf(locus.hookKeyword, ignoreCase = true)
+                                            if (idx >= 0) {
+                                                append(locus.memoryHook.substring(0, idx))
+                                                withStyle(
+                                                    SpanStyle(
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontStyle = FontStyle.Italic,
+                                                        color = accentColor
+                                                    )
+                                                ) {
+                                                    append(locus.memoryHook.substring(idx, idx + locus.hookKeyword.length))
+                                                }
+                                                append(locus.memoryHook.substring(idx + locus.hookKeyword.length))
+                                            } else {
+                                                append(locus.memoryHook)
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = onContainerColor
+                                    )
+                                }
+                            }
+                        }
+
                         Spacer(modifier = Modifier.height(14.dp))
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            OutlinedButton(
-                                onClick = onHearHint,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("hear_audio_hint_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.hear_audio_hint),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1
-                                )
+                            if (!session.isHintShown) {
+                                OutlinedButton(
+                                    onClick = onShowMemoryHint,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("show_memory_hint_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lightbulb,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.show_memory_hint),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                             Button(
                                 onClick = onRevealAnswer,

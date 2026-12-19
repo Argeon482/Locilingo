@@ -45,6 +45,7 @@ data class LocusProgress(
 data class WalkSessionState(
     val queue: List<Int> = emptyList(),
     val currentIndex: Int = 0,
+    val isHintShown: Boolean = false,
     val isAnswerRevealed: Boolean = false,
     val isCompleted: Boolean = false,
     val filter: WalkFilter = WalkFilter.ALL,
@@ -64,6 +65,7 @@ data class PalaceUiState(
     val progressMap: Map<Int, LocusProgress> = emptyMap(),
     val streak: Int = 0,
     val mode: PalaceMode = PalaceMode.EXPLORE,
+    val showExploreVisualAids: Boolean = true,
     val selectedExploreLocusId: Int? = null,
     val walkSession: WalkSessionState = WalkSessionState(),
     val isTtsReady: Boolean = false,

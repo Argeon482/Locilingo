@@ -63,6 +63,10 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(selectedExploreLocusId = null) }
     }
 
+    fun toggleExploreVisualAids() {
+        _uiState.update { it.copy(showExploreVisualAids = !it.showExploreVisualAids) }
+    }
+
     fun toggleMastered(locusId: Int) {
         val currentState = _uiState.value
         val existing = currentState.progressMap[locusId] ?: LocusProgress(locusId)
@@ -114,6 +118,7 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
                 walkSession = WalkSessionState(
                     queue = queue,
                     currentIndex = 0,
+                    isHintShown = false,
                     isAnswerRevealed = false,
                     isCompleted = queue.isEmpty(),
                     filter = effectiveFilter,
@@ -125,10 +130,22 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun showWalkHint() {
+        _uiState.update { state ->
+            state.copy(
+                walkSession = state.walkSession.copy(isHintShown = true),
+                statusNotice = null
+            )
+        }
+    }
+
     fun revealWalkAnswer() {
         _uiState.update { state ->
             state.copy(
-                walkSession = state.walkSession.copy(isAnswerRevealed = true),
+                walkSession = state.walkSession.copy(
+                    isHintShown = true,
+                    isAnswerRevealed = true
+                ),
                 statusNotice = null
             )
         }
@@ -163,6 +180,7 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
                 statusNotice = null,
                 walkSession = session.copy(
                     currentIndex = nextIndex,
+                    isHintShown = false,
                     isAnswerRevealed = false,
                     isCompleted = completed,
                     sessionGotItCount = session.sessionGotItCount + 1,
@@ -201,6 +219,7 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
                 walkSession = session.copy(
                     queue = updatedQueue,
                     currentIndex = nextIndex,
+                    isHintShown = false,
                     isAnswerRevealed = false,
                     isCompleted = false,
                     requeuedIds = session.requeuedIds + activeId

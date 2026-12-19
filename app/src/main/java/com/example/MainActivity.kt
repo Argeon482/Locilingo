@@ -114,6 +114,23 @@ fun LociLingoScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            // Compute which loci display their procedural visual memory aids on the canvas
+            val visibleMemoryAidIds = when (uiState.mode) {
+                PalaceMode.EXPLORE -> if (uiState.showExploreVisualAids) {
+                    uiState.loci.map { it.id }.toSet()
+                } else {
+                    emptySet()
+                }
+                PalaceMode.WALK_RECALL -> {
+                    val activeId = uiState.walkSession.activeLocusId
+                    if (activeId != null && (uiState.walkSession.isHintShown || uiState.walkSession.isAnswerRevealed)) {
+                        setOf(activeId)
+                    } else {
+                        emptySet()
+                    }
+                }
+            }
+
             // Adaptive canvas + controls layout (Compact phone vs Expanded tablet/landscape)
             BoxWithConstraints(
                 modifier = Modifier
@@ -140,11 +157,18 @@ fun LociLingoScreen(
                                 mode = uiState.mode,
                                 activeWalkLocusId = uiState.walkSession.activeLocusId,
                                 isWalkCompleted = uiState.walkSession.isCompleted,
+                                visibleMemoryAidIds = visibleMemoryAidIds,
+                                showExploreVisualAids = uiState.showExploreVisualAids,
+                                onToggleExploreVisualAids = viewModel::toggleExploreVisualAids,
                                 onPinTapped = { id ->
                                     if (uiState.mode == PalaceMode.EXPLORE) {
                                         viewModel.openExplorePin(id)
                                     } else if (id == uiState.walkSession.activeLocusId) {
-                                        uiState.activeWalkLocus?.let { viewModel.speakSpanish(it.spanishFull) }
+                                        if (uiState.walkSession.isAnswerRevealed) {
+                                            uiState.activeWalkLocus?.let { viewModel.speakSpanish(it.spanishFull) }
+                                        } else {
+                                            viewModel.showWalkHint()
+                                        }
                                     }
                                 }
                             )
@@ -185,11 +209,18 @@ fun LociLingoScreen(
                                 mode = uiState.mode,
                                 activeWalkLocusId = uiState.walkSession.activeLocusId,
                                 isWalkCompleted = uiState.walkSession.isCompleted,
+                                visibleMemoryAidIds = visibleMemoryAidIds,
+                                showExploreVisualAids = uiState.showExploreVisualAids,
+                                onToggleExploreVisualAids = viewModel::toggleExploreVisualAids,
                                 onPinTapped = { id ->
                                     if (uiState.mode == PalaceMode.EXPLORE) {
                                         viewModel.openExplorePin(id)
                                     } else if (id == uiState.walkSession.activeLocusId) {
-                                        uiState.activeWalkLocus?.let { viewModel.speakSpanish(it.spanishFull) }
+                                        if (uiState.walkSession.isAnswerRevealed) {
+                                            uiState.activeWalkLocus?.let { viewModel.speakSpanish(it.spanishFull) }
+                                        } else {
+                                            viewModel.showWalkHint()
+                                        }
                                     }
                                 }
                             )
@@ -257,7 +288,7 @@ private fun ModeActionPanel(
                     session = uiState.walkSession,
                     unmasteredCount = uiState.unmasteredCount,
                     onChangeFilter = viewModel::startWalkSession,
-                    onHearHint = { viewModel.speakSpanish(activeLocus.spanishFull) },
+                    onShowMemoryHint = viewModel::showWalkHint,
                     onRevealAnswer = viewModel::revealWalkAnswer,
                     onSpeakText = viewModel::speakSpanish,
                     onStillFuzzy = viewModel::markWalkStillFuzzy,

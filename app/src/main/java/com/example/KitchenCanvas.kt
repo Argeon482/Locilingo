@@ -29,8 +29,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -78,6 +80,9 @@ fun KitchenCanvas(
     mode: PalaceMode,
     activeWalkLocusId: Int?,
     isWalkCompleted: Boolean,
+    visibleMemoryAidIds: Set<Int>,
+    showExploreVisualAids: Boolean,
+    onToggleExploreVisualAids: () -> Unit,
     onPinTapped: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -210,6 +215,15 @@ fun KitchenCanvas(
             ),
             label = "idle_glow"
         )
+        val aidAnimPhase by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "aid_anim_phase"
+        )
 
         val isSpotlightActive = mode == PalaceMode.WALK_RECALL && !isWalkCompleted && activeWalkLocusId != null
         val activeLocus = remember(loci, activeWalkLocusId) {
@@ -252,7 +266,9 @@ fun KitchenCanvas(
                 drawSunlitKitchenRoom(
                     room = roomRect,
                     loci = loci,
-                    showMemoryTrail = mode == PalaceMode.WALK_RECALL
+                    showMemoryTrail = mode == PalaceMode.WALK_RECALL,
+                    visibleMemoryAidIds = visibleMemoryAidIds,
+                    aidAnimPhase = aidAnimPhase
                 )
             }
 
@@ -327,6 +343,63 @@ fun KitchenCanvas(
                         )
                     }
                 )
+            }
+
+            // Explore Mode floating Visual Aids toggle pill
+            if (mode == PalaceMode.EXPLORE) {
+                Surface(
+                    onClick = onToggleExploreVisualAids,
+                    shape = RoundedCornerShape(50),
+                    color = if (showExploreVisualAids) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f)
+                    } else {
+                        MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                    },
+                    tonalElevation = 4.dp,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .minimumInteractiveComponentSize()
+                        .testTag("visual_aids_toggle_button")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (showExploreVisualAids) {
+                                Icons.Rounded.AutoAwesome
+                            } else {
+                                Icons.Rounded.VisibilityOff
+                            },
+                            contentDescription = stringResource(
+                                if (showExploreVisualAids) {
+                                    R.string.visual_aids_on_cd
+                                } else {
+                                    R.string.visual_aids_off_cd
+                                }
+                            ),
+                            tint = if (showExploreVisualAids) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.visual_aids_toggle),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (showExploreVisualAids) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
             }
 
             // Reset Zoom/Pan button when user transforms the room in Explore mode

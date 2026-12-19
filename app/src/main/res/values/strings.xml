@@ -20,7 +20,12 @@
     <string name="speak_phrase_cd">Pronounce example sentence</string>
     <string name="close_sheet_cd">Close vocabulary card</string>
     <string name="recall_prompt">What is the Spanish word anchored here?</string>
-    <string name="hear_audio_hint">Hear Audio Hint</string>
+    <string name="show_memory_hint">Memory Hint</string>
+    <string name="hint_active_label">Memory Clue</string>
+    <string name="hint_article_clue">Starts with \"%1$s ___\"</string>
+    <string name="visual_aids_toggle">Visual Aids</string>
+    <string name="visual_aids_on_cd">Hide visual memory aids</string>
+    <string name="visual_aids_off_cd">Show visual memory aids</string>
     <string name="reveal_answer">Reveal Answer</string>
     <string name="still_fuzzy">Still Fuzzy</string>
     <string name="got_it">Got It</string>
