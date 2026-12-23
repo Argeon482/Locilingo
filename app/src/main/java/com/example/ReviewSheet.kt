@@ -9,11 +9,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,34 +26,43 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -61,39 +71,54 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.GlassBorderLight
 import com.example.ui.theme.LocalLociGenderColors
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Non-obscuring frosted-slate Close-Up Inspection Deck docked at the lower edge so the live
+ * OpenGL ES 3.0 close-up of the animated fixture stays prominently visible above it.
+ */
 @Composable
-fun ExploreLocusBottomSheet(
+fun ExploreCloseUpDeck(
     locus: LocusItem,
-    isMastered: Boolean,
+    progress: LocusProgress?,
+    effectiveHook: String,
+    onReplayAction: () -> Unit,
     onSpeakText: (String) -> Unit,
+    onSaveCustomHook: (String?) -> Unit,
     onToggleMastered: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val genderColors = LocalLociGenderColors.current
     val isMasculine = locus.gender == NounGender.MASCULINE
     val accentColor = if (isMasculine) genderColors.masculineAccent else genderColors.feminineAccent
     val containerColor = if (isMasculine) genderColors.masculineContainer else genderColors.feminineContainer
     val onContainerColor = if (isMasculine) genderColors.masculineOnContainer else genderColors.feminineOnContainer
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val isMastered = progress?.mastered == true
+    val strength = SrsScheduler.memoryStrength(progress)
+    val statusLabel = SrsScheduler.formatStatusLabel(progress)
+    val hasCustomHook = !progress?.customMemoryHook.isNullOrBlank()
+
+    var isEditingHook by remember(locus.id) { mutableStateOf(false) }
+    var draftHook by remember(locus.id, effectiveHook) { mutableStateOf(effectiveHook) }
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+        shadowElevation = 12.dp,
+        border = BorderStroke(1.dp, GlassBorderLight),
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = 390.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp)
-                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
-            // Top badges: Pin #, Landmark, and Gender Tag
+            // Header: Pin badge, Landmark, Gender Tag, and Close Button
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -102,20 +127,21 @@ fun ExploreLocusBottomSheet(
                 Surface(
                     shape = CircleShape,
                     color = accentColor,
-                    modifier = Modifier.size(30.dp)
+                    modifier = Modifier.size(28.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = locus.id.toString(),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0F1215)
                         )
                     }
                 }
                 Text(
                     text = locus.landmark,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
                 )
                 GenderTagPill(
@@ -123,11 +149,22 @@ fun ExploreLocusBottomSheet(
                     containerColor = containerColor,
                     contentColor = onContainerColor
                 )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("close_inspection_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.close_sheet_cd),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Primary Spanish vocabulary hero row + TTS button
+            // Primary Spanish Word + English + Live 3D Action & TTS buttons
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
@@ -138,13 +175,30 @@ fun ExploreLocusBottomSheet(
                         accentColor = accentColor,
                         large = true
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = locus.english,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+
+                FilledTonalIconButton(
+                    onClick = onReplayAction,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier.testTag("replay_3d_action_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(R.string.replay_action),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
+
                 FilledTonalIconButton(
                     onClick = { onSpeakText(locus.spanishFull) },
                     colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -156,84 +210,140 @@ fun ExploreLocusBottomSheet(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
                         contentDescription = stringResource(R.string.speak_word_cd),
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Dedicated zoomed-in visual memory aid scene
-            LocusMemorySceneCard(
-                locus = locus,
-                height = 134.dp
+            // SM-2 Memory Strength progress bar
+            MemoryStrengthRow(
+                strength = strength,
+                statusLabel = statusLabel,
+                barColor = if (SrsScheduler.isOverdueLearned(progress)) {
+                    genderColors.streakAccent
+                } else {
+                    genderColors.masteredAccent
+                }
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Sensory / Action Memory Hook card
-            MemoryHookCard(
-                memoryHook = locus.memoryHook,
+            // Sensory / Action Memory Hook with offline inline editor
+            EditableMemoryHookCard(
+                memoryHook = effectiveHook,
                 hookKeyword = locus.hookKeyword,
-                accentColor = accentColor
+                hasCustomHook = hasCustomHook,
+                isEditing = isEditingHook,
+                draftHook = draftHook,
+                accentColor = accentColor,
+                onStartEdit = {
+                    draftHook = effectiveHook
+                    isEditingHook = true
+                },
+                onDraftChanged = { draftHook = it },
+                onSave = {
+                    onSaveCustomHook(draftHook)
+                    isEditingHook = false
+                },
+                onResetDefault = {
+                    onSaveCustomHook(null)
+                    draftHook = locus.memoryHook
+                    isEditingHook = false
+                },
+                onCancelEdit = {
+                    draftHook = effectiveHook
+                    isEditingHook = false
+                }
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            // Example sentence card + TTS button
+            // Context sentence + audio playback
             ExampleSentenceCard(
                 exampleSpanish = locus.exampleSpanish,
                 exampleEnglish = locus.exampleEnglish,
                 onSpeak = { onSpeakText(locus.exampleSpanish) },
-                buttonTag = "explore_speak_phrase_button"
+                buttonTag = "explore_speak_phrase_button",
+                compact = true
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // "Mark as Familiar" toggle button
-            if (isMastered) {
-                Button(
-                    onClick = onToggleMastered,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = genderColors.masteredAccent,
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(16.dp),
+            // Interactive 3D Action + Familiar toggle row
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedButton(
+                    onClick = onReplayAction,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("mark_familiar_button")
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("trigger_3d_action_pill")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
+                        imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = stringResource(R.string.marked_familiar),
-                        style = MaterialTheme.typography.labelLarge
+                        text = stringResource(R.string.replay_action),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1
                     )
                 }
-            } else {
-                FilledTonalButton(
-                    onClick = onToggleMastered,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("mark_familiar_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.CheckCircle,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.mark_familiar),
-                        style = MaterialTheme.typography.labelLarge
-                    )
+
+                if (isMastered) {
+                    Button(
+                        onClick = onToggleMastered,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = genderColors.masteredAccent,
+                            contentColor = Color(0xFF0A1D12)
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .height(48.dp)
+                            .testTag("mark_familiar_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.marked_familiar),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1
+                        )
+                    }
+                } else {
+                    FilledTonalButton(
+                        onClick = onToggleMastered,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .height(48.dp)
+                            .testTag("mark_familiar_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CheckCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.mark_familiar),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -243,14 +353,17 @@ fun ExploreLocusBottomSheet(
 @Composable
 fun WalkRecallCard(
     locus: LocusItem,
+    progress: LocusProgress?,
+    effectiveHook: String,
     session: WalkSessionState,
+    dueCount: Int,
     unmasteredCount: Int,
     onChangeFilter: (WalkFilter) -> Unit,
+    onSelectGenderGuess: (NounGender) -> Unit,
     onShowMemoryHint: () -> Unit,
     onRevealAnswer: () -> Unit,
     onSpeakText: (String) -> Unit,
-    onStillFuzzy: () -> Unit,
-    onGotIt: () -> Unit,
+    onGrade: (RecallGrade) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val genderColors = LocalLociGenderColors.current
@@ -261,18 +374,17 @@ fun WalkRecallCard(
 
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp,
-        shadowElevation = 8.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+        shadowElevation = 12.dp,
+        border = BorderStroke(1.dp, GlassBorderLight),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp)
+                .padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
-            // Walk step header + All / Unmastered filter
+            // Walk step header + Due / New / All filter
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -294,7 +406,7 @@ fun WalkRecallCard(
                     if (locus.id in session.requeuedIds) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = genderColors.fuzzyAccent.copy(alpha = 0.16f)
+                            color = genderColors.fuzzyAccent.copy(alpha = 0.18f)
                         ) {
                             Text(
                                 text = "Retry",
@@ -308,14 +420,15 @@ fun WalkRecallCard(
 
                 WalkFilterToggleRow(
                     selected = session.filter,
+                    dueCount = dueCount,
                     unmasteredCount = unmasteredCount,
                     onSelect = onChangeFilter
                 )
             }
 
+            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
             Spacer(modifier = Modifier.height(10.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
-            Spacer(modifier = Modifier.height(12.dp))
 
             AnimatedContent(
                 targetState = session.isAnswerRevealed,
@@ -333,27 +446,35 @@ fun WalkRecallCard(
                             style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = stringResource(R.string.recall_prompt),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
-                        // Non-spoiler Memory Hint: reveals the visual scene, sensory hook, and el/la clue without the Spanish answer
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        GenderQuickCheckRow(
+                            expectedGender = locus.gender,
+                            selectedGuess = session.selectedGenderGuess,
+                            onSelectGuess = onSelectGenderGuess
+                        )
+
+                        // Non-spoiler Memory Hint paired with the live 3D close-up animation above
                         if (session.isHintShown) {
                             Spacer(modifier = Modifier.height(10.dp))
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = containerColor.copy(alpha = 0.65f),
-                                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+                                color = containerColor.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.42f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("walk_memory_hint_box")
                             ) {
                                 Column(
                                     modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -376,7 +497,7 @@ fun WalkRecallCard(
                                         }
                                         Surface(
                                             shape = RoundedCornerShape(50),
-                                            color = MaterialTheme.colorScheme.surface
+                                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
                                         ) {
                                             Text(
                                                 text = stringResource(R.string.hint_article_clue, locus.article),
@@ -388,38 +509,18 @@ fun WalkRecallCard(
                                         }
                                     }
 
-                                    LocusMemorySceneCard(
-                                        locus = locus,
-                                        height = 96.dp
-                                    )
-
-                                    Text(
-                                        text = buildAnnotatedString {
-                                            val idx = locus.memoryHook.indexOf(locus.hookKeyword, ignoreCase = true)
-                                            if (idx >= 0) {
-                                                append(locus.memoryHook.substring(0, idx))
-                                                withStyle(
-                                                    SpanStyle(
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontStyle = FontStyle.Italic,
-                                                        color = accentColor
-                                                    )
-                                                ) {
-                                                    append(locus.memoryHook.substring(idx, idx + locus.hookKeyword.length))
-                                                }
-                                                append(locus.memoryHook.substring(idx + locus.hookKeyword.length))
-                                            } else {
-                                                append(locus.memoryHook)
-                                            }
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = onContainerColor
+                                    HighlightedHookText(
+                                        memoryHook = effectiveHook,
+                                        hookKeyword = locus.hookKeyword,
+                                        accentColor = accentColor,
+                                        baseColor = onContainerColor,
+                                        compact = true
                                     )
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxWidth()
@@ -428,6 +529,7 @@ fun WalkRecallCard(
                                 OutlinedButton(
                                     onClick = onShowMemoryHint,
                                     shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(48.dp)
@@ -494,7 +596,7 @@ fun WalkRecallCard(
                                         contentColor = onContainerColor
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(3.dp))
                                 ColorCodedSpanishWord(
                                     locus = locus,
                                     accentColor = accentColor,
@@ -522,13 +624,12 @@ fun WalkRecallCard(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
 
-                        MemoryHookCard(
-                            memoryHook = locus.memoryHook,
+                        MemoryHookCompactCard(
+                            memoryHook = effectiveHook,
                             hookKeyword = locus.hookKeyword,
-                            accentColor = accentColor,
-                            compact = true
+                            accentColor = accentColor
                         )
 
                         Spacer(modifier = Modifier.height(8.dp))
@@ -541,58 +642,39 @@ fun WalkRecallCard(
                             compact = true
                         )
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            FilledTonalButton(
-                                onClick = onStillFuzzy,
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = genderColors.fuzzyAccent.copy(alpha = 0.16f),
-                                    contentColor = genderColors.fuzzyAccent
-                                ),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("still_fuzzy_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Replay,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.still_fuzzy),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                            Button(
-                                onClick = onGotIt,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = genderColors.masteredAccent,
-                                    contentColor = Color.White
-                                ),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("got_it_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.got_it),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
+                            SrsGradeButton(
+                                label = stringResource(R.string.still_fuzzy),
+                                intervalPreview = SrsScheduler.formatIntervalPreview(progress, RecallGrade.STILL_FUZZY),
+                                containerColor = genderColors.fuzzyAccent.copy(alpha = 0.18f),
+                                contentColor = genderColors.fuzzyAccent,
+                                onClick = { onGrade(RecallGrade.STILL_FUZZY) },
+                                tag = "still_fuzzy_button",
+                                modifier = Modifier.weight(1f)
+                            )
+                            SrsGradeButton(
+                                label = stringResource(R.string.got_it),
+                                intervalPreview = SrsScheduler.formatIntervalPreview(progress, RecallGrade.GOT_IT),
+                                containerColor = genderColors.masteredAccent,
+                                contentColor = Color(0xFF0A1D12),
+                                onClick = { onGrade(RecallGrade.GOT_IT) },
+                                tag = "got_it_button",
+                                modifier = Modifier.weight(1.1f)
+                            )
+                            SrsGradeButton(
+                                label = stringResource(R.string.easy_grade),
+                                intervalPreview = SrsScheduler.formatIntervalPreview(progress, RecallGrade.EASY),
+                                containerColor = genderColors.masculineContainer,
+                                contentColor = genderColors.masculineOnContainer,
+                                onClick = { onGrade(RecallGrade.EASY) },
+                                tag = "easy_grade_button",
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
@@ -613,22 +695,21 @@ fun WalkCompleteCard(
     val genderColors = LocalLociGenderColors.current
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp,
-        shadowElevation = 8.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+        shadowElevation = 12.dp,
+        border = BorderStroke(1.dp, GlassBorderLight),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 20.dp)
+                .padding(horizontal = 20.dp, vertical = 18.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(genderColors.streakAccent.copy(alpha = 0.18f))
             ) {
@@ -636,10 +717,10 @@ fun WalkCompleteCard(
                     imageVector = Icons.Rounded.EmojiEvents,
                     contentDescription = null,
                     tint = genderColors.streakAccent,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(26.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = stringResource(R.string.walk_complete_title),
                 style = MaterialTheme.typography.headlineSmall,
@@ -655,24 +736,24 @@ fun WalkCompleteCard(
             Spacer(modifier = Modifier.height(14.dp))
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.weight(1f)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 10.dp)
+                        modifier = Modifier.padding(vertical = 11.dp, horizontal = 10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.LocalFireDepartment,
                             contentDescription = null,
                             tint = genderColors.streakAccent,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -683,20 +764,20 @@ fun WalkCompleteCard(
                     }
                 }
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.weight(1f)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 10.dp)
+                        modifier = Modifier.padding(vertical = 11.dp, horizontal = 10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
                             contentDescription = null,
                             tint = genderColors.masteredAccent,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -708,7 +789,7 @@ fun WalkCompleteCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -758,28 +839,220 @@ fun WalkCompleteCard(
 }
 
 @Composable
+private fun MemoryStrengthRow(
+    strength: Float,
+    statusLabel: String,
+    barColor: Color
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = stringResource(R.string.memory_strength_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = statusLabel,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+        Spacer(modifier = Modifier.height(5.dp))
+        LinearProgressIndicator(
+            progress = { strength.coerceIn(0f, 1f) },
+            color = barColor,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            strokeCap = StrokeCap.Round,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(50))
+        )
+    }
+}
+
+@Composable
+private fun GenderQuickCheckRow(
+    expectedGender: NounGender,
+    selectedGuess: NounGender?,
+    onSelectGuess: (NounGender) -> Unit
+) {
+    val genderColors = LocalLociGenderColors.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = stringResource(R.string.gender_check_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        GenderQuickChip(
+            gender = NounGender.MASCULINE,
+            expectedGender = expectedGender,
+            selectedGuess = selectedGuess,
+            accent = genderColors.masculineAccent,
+            container = genderColors.masculineContainer,
+            onClick = { onSelectGuess(NounGender.MASCULINE) },
+            tag = "gender_guess_el_button"
+        )
+        GenderQuickChip(
+            gender = NounGender.FEMININE,
+            expectedGender = expectedGender,
+            selectedGuess = selectedGuess,
+            accent = genderColors.feminineAccent,
+            container = genderColors.feminineContainer,
+            onClick = { onSelectGuess(NounGender.FEMININE) },
+            tag = "gender_guess_la_button"
+        )
+    }
+}
+
+@Composable
+private fun GenderQuickChip(
+    gender: NounGender,
+    expectedGender: NounGender,
+    selectedGuess: NounGender?,
+    accent: Color,
+    container: Color,
+    onClick: () -> Unit,
+    tag: String
+) {
+    val genderColors = LocalLociGenderColors.current
+    val isSelected = selectedGuess == gender
+    val isCorrect = isSelected && gender == expectedGender
+    val isWrong = isSelected && gender != expectedGender
+
+    val bgColor = when {
+        isCorrect -> genderColors.masteredAccent.copy(alpha = 0.18f)
+        isWrong -> genderColors.fuzzyAccent.copy(alpha = 0.18f)
+        else -> container.copy(alpha = 0.65f)
+    }
+    val borderColor = when {
+        isCorrect -> genderColors.masteredAccent
+        isWrong -> genderColors.fuzzyAccent
+        else -> accent.copy(alpha = 0.55f)
+    }
+    val textColor = when {
+        isCorrect -> genderColors.masteredAccent
+        isWrong -> genderColors.fuzzyAccent
+        else -> accent
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = bgColor,
+        border = BorderStroke(1.2.dp, borderColor),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag(tag)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+        ) {
+            Text(
+                text = gender.article,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = textColor
+            )
+            if (isCorrect) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = genderColors.masteredAccent,
+                    modifier = Modifier.size(15.dp)
+                )
+            } else if (isWrong) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    tint = genderColors.fuzzyAccent,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SrsGradeButton(
+    label: String,
+    intervalPreview: String,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier
+) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = contentColor
+        ),
+        shape = RoundedCornerShape(14.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+        modifier = modifier
+            .height(54.dp)
+            .testTag(tag)
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1
+            )
+            Text(
+                text = intervalPreview,
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor.copy(alpha = 0.80f),
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
 private fun WalkFilterToggleRow(
     selected: WalkFilter,
+    dueCount: Int,
     unmasteredCount: Int,
     onSelect: (WalkFilter) -> Unit
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        FilterPillChip(
-            label = stringResource(R.string.walk_filter_all),
-            selected = selected == WalkFilter.ALL,
-            enabled = true,
-            onClick = { onSelect(WalkFilter.ALL) },
-            tag = "walk_filter_all_chip"
-        )
-        if (unmasteredCount > 0) {
+    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (dueCount > 0) {
+            FilterPillChip(
+                label = stringResource(R.string.walk_filter_due, dueCount),
+                selected = selected == WalkFilter.DUE,
+                onClick = { onSelect(WalkFilter.DUE) },
+                tag = "walk_filter_due_chip"
+            )
+        }
+        if (unmasteredCount > 0 && unmasteredCount != dueCount) {
             FilterPillChip(
                 label = stringResource(R.string.walk_filter_unmastered, unmasteredCount),
                 selected = selected == WalkFilter.UNMASTERED,
-                enabled = true,
                 onClick = { onSelect(WalkFilter.UNMASTERED) },
                 tag = "walk_filter_unmastered_chip"
             )
         }
+        FilterPillChip(
+            label = stringResource(R.string.walk_filter_all),
+            selected = selected == WalkFilter.ALL,
+            onClick = { onSelect(WalkFilter.ALL) },
+            tag = "walk_filter_all_chip"
+        )
     }
 }
 
@@ -787,13 +1060,11 @@ private fun WalkFilterToggleRow(
 private fun FilterPillChip(
     label: String,
     selected: Boolean,
-    enabled: Boolean,
     onClick: () -> Unit,
     tag: String
 ) {
     Surface(
         onClick = onClick,
-        enabled = enabled,
         shape = RoundedCornerShape(50),
         color = if (selected) {
             MaterialTheme.colorScheme.primaryContainer
@@ -812,7 +1083,7 @@ private fun FilterPillChip(
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
         )
     }
 }
@@ -867,11 +1138,18 @@ private fun ColorCodedSpanishWord(
 }
 
 @Composable
-private fun MemoryHookCard(
+private fun EditableMemoryHookCard(
     memoryHook: String,
     hookKeyword: String,
+    hasCustomHook: Boolean,
+    isEditing: Boolean,
+    draftHook: String,
     accentColor: Color,
-    compact: Boolean = false
+    onStartEdit: () -> Unit,
+    onDraftChanged: (String) -> Unit,
+    onSave: () -> Unit,
+    onResetDefault: () -> Unit,
+    onCancelEdit: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -879,11 +1157,116 @@ private fun MemoryHookCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(
-                horizontal = 14.dp,
-                vertical = if (compact) 10.dp else 14.dp
-            )
+            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 10.dp)
         ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (hasCustomHook) {
+                            "${stringResource(R.string.memory_hook_label)} · Custom"
+                        } else {
+                            stringResource(R.string.memory_hook_label)
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = accentColor
+                    )
+                }
+
+                if (!isEditing) {
+                    IconButton(
+                        onClick = onStartEdit,
+                        modifier = Modifier.testTag("edit_memory_hook_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = stringResource(R.string.edit_hook_cd),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            if (isEditing) {
+                Column(modifier = Modifier.padding(end = 8.dp)) {
+                    OutlinedTextField(
+                        value = draftHook,
+                        onValueChange = onDraftChanged,
+                        placeholder = { Text(stringResource(R.string.custom_hook_placeholder)) },
+                        minLines = 2,
+                        maxLines = 4,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("custom_hook_text_field")
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (hasCustomHook) {
+                            TextButton(
+                                onClick = onResetDefault,
+                                modifier = Modifier.testTag("reset_hook_button")
+                            ) {
+                                Text(stringResource(R.string.reset_hook))
+                            }
+                        } else {
+                            TextButton(onClick = onCancelEdit) {
+                                Text("Cancel")
+                            }
+                        }
+                        Button(
+                            onClick = onSave,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("save_hook_button")
+                        ) {
+                            Text(stringResource(R.string.save_hook))
+                        }
+                    }
+                }
+            } else {
+                Box(modifier = Modifier.padding(end = 8.dp)) {
+                    HighlightedHookText(
+                        memoryHook = memoryHook,
+                        hookKeyword = hookKeyword,
+                        accentColor = accentColor,
+                        baseColor = MaterialTheme.colorScheme.onSurface,
+                        compact = true
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MemoryHookCompactCard(
+    memoryHook: String,
+    hookKeyword: String,
+    accentColor: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Rounded.AutoAwesome,
@@ -899,30 +1282,47 @@ private fun MemoryHookCard(
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = buildAnnotatedString {
-                    val idx = memoryHook.indexOf(hookKeyword, ignoreCase = true)
-                    if (idx >= 0) {
-                        append(memoryHook.substring(0, idx))
-                        withStyle(
-                            SpanStyle(
-                                fontWeight = FontWeight.Bold,
-                                fontStyle = FontStyle.Italic,
-                                color = accentColor
-                            )
-                        ) {
-                            append(memoryHook.substring(idx, idx + hookKeyword.length))
-                        }
-                        append(memoryHook.substring(idx + hookKeyword.length))
-                    } else {
-                        append(memoryHook)
-                    }
-                },
-                style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
+            HighlightedHookText(
+                memoryHook = memoryHook,
+                hookKeyword = hookKeyword,
+                accentColor = accentColor,
+                baseColor = MaterialTheme.colorScheme.onSurface,
+                compact = true
             )
         }
     }
+}
+
+@Composable
+private fun HighlightedHookText(
+    memoryHook: String,
+    hookKeyword: String,
+    accentColor: Color,
+    baseColor: Color,
+    compact: Boolean
+) {
+    Text(
+        text = buildAnnotatedString {
+            val idx = memoryHook.indexOf(hookKeyword, ignoreCase = true)
+            if (idx >= 0) {
+                append(memoryHook.substring(0, idx))
+                withStyle(
+                    SpanStyle(
+                        fontWeight = FontWeight.Bold,
+                        fontStyle = FontStyle.Italic,
+                        color = accentColor
+                    )
+                ) {
+                    append(memoryHook.substring(idx, idx + hookKeyword.length))
+                }
+                append(memoryHook.substring(idx + hookKeyword.length))
+            } else {
+                append(memoryHook)
+            }
+        },
+        style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+        color = baseColor
+    )
 }
 
 @Composable

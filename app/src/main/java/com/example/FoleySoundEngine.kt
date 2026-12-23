@@ -28,7 +28,11 @@ enum class FoleySound {
     TABLE_CRUMBS,
     CHAIR_ROCK,
     KNIFE_SLICE,
-    PLATTER_CLINK
+    PLATTER_CLINK,
+    HARMONIC_LOW,
+    HARMONIC_MID,
+    HARMONIC_HIGH,
+    SOFT_NUDGE
 }
 
 /**
@@ -39,7 +43,7 @@ enum class FoleySound {
 class FoleySoundEngine(context: Context) {
 
     private val appContext = context.applicationContext
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sampleRate = 22050
 
     private val soundPool: SoundPool = SoundPool.Builder()
@@ -60,6 +64,7 @@ class FoleySoundEngine(context: Context) {
 
     init {
         scope.launch {
+            kotlinx.coroutines.delay(300L)
             synthesizeAllClips()
         }
     }
@@ -72,6 +77,15 @@ class FoleySoundEngine(context: Context) {
         if (isMuted || isReleased) return
         val id = soundIds[sound] ?: return
         soundPool.play(id, volume, volume, 1, 0, 1.0f)
+    }
+
+    fun playStreakHarmonic(streak: Int) {
+        val clip = when {
+            streak >= 5 -> FoleySound.HARMONIC_HIGH
+            streak >= 2 -> FoleySound.HARMONIC_MID
+            else -> FoleySound.HARMONIC_LOW
+        }
+        play(clip, volume = 0.72f)
     }
 
     fun release() {
@@ -93,7 +107,11 @@ class FoleySoundEngine(context: Context) {
             FoleySound.TABLE_CRUMBS to ::buildTableCrumbsSfx,
             FoleySound.CHAIR_ROCK to ::buildChairRockSfx,
             FoleySound.KNIFE_SLICE to ::buildKnifeSliceSfx,
-            FoleySound.PLATTER_CLINK to ::buildPlatterClinkSfx
+            FoleySound.PLATTER_CLINK to ::buildPlatterClinkSfx,
+            FoleySound.HARMONIC_LOW to { buildNylonChordSfx(doubleArrayOf(293.66, 440.00, 587.33)) },
+            FoleySound.HARMONIC_MID to { buildNylonChordSfx(doubleArrayOf(329.63, 493.88, 659.25)) },
+            FoleySound.HARMONIC_HIGH to { buildNylonChordSfx(doubleArrayOf(392.00, 587.33, 783.99)) },
+            FoleySound.SOFT_NUDGE to ::buildSoftNudgeSfx
         )
 
         builders.forEach { (sfx, generator) ->
@@ -401,6 +419,45 @@ class FoleySoundEngine(context: Context) {
                 sin(2 * PI * 2840.0 * t) * 0.11
             val thump = sin(2 * PI * 150.0 * t) * exp(-t * 28.0) * 0.38
             out[i] = clampToShort(ceramic * env + thump)
+        }
+        return out
+    }
+
+    private fun buildNylonChordSfx(frequencies: DoubleArray): ShortArray {
+        // Warm arpeggiated Spanish nylon-guitar harmonic chord
+        val duration = 0.78
+        val count = (sampleRate * duration).toInt()
+        val out = ShortArray(count)
+        for (i in 0 until count) {
+            val t = i.toDouble() / sampleRate
+            var sample = 0.0
+            frequencies.forEachIndexed { idx, freq ->
+                val start = idx * 0.055
+                if (t >= start) {
+                    val nt = t - start
+                    val attack = (nt / 0.008).coerceAtMost(1.0)
+                    val decay = exp(-nt * 4.4)
+                    val body = sin(2 * PI * freq * nt) * 0.56 +
+                        sin(2 * PI * freq * 2.0 * nt) * 0.24 * exp(-nt * 3.0) +
+                        sin(2 * PI * freq * 3.0 * nt) * 0.09 * exp(-nt * 5.0)
+                    sample += body * attack * decay * 0.42
+                }
+            }
+            out[i] = clampToShort(sample)
+        }
+        return out
+    }
+
+    private fun buildSoftNudgeSfx(): ShortArray {
+        // Understated muted hollow timber tap for gentle wrong-guess feedback
+        val duration = 0.18
+        val count = (sampleRate * duration).toInt()
+        val out = ShortArray(count)
+        for (i in 0 until count) {
+            val t = i.toDouble() / sampleRate
+            val env = exp(-t * 32.0)
+            val freq = 185.0 * exp(-t * 7.0) + 95.0
+            out[i] = clampToShort(sin(2 * PI * freq * t) * env * 0.48)
         }
         return out
     }

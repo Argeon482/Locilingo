@@ -7,12 +7,32 @@ enum class NounGender(val article: String) {
 
 enum class PalaceMode {
     EXPLORE,
-    WALK_RECALL
+    WALK_RECALL,
+    FIND_IT
 }
 
 enum class WalkFilter {
-    ALL,
-    UNMASTERED
+    DUE,
+    UNMASTERED,
+    ALL
+}
+
+enum class RoomAtmosphere {
+    MORNING,
+    GOLDEN_HOUR,
+    CANDLELIT_DUSK;
+
+    fun next(): RoomAtmosphere = when (this) {
+        MORNING -> GOLDEN_HOUR
+        GOLDEN_HOUR -> CANDLELIT_DUSK
+        CANDLELIT_DUSK -> MORNING
+    }
+}
+
+enum class RecallGrade {
+    STILL_FUZZY,
+    GOT_IT,
+    EASY
 }
 
 data class LocusItem(
@@ -37,16 +57,24 @@ data class LocusItem(
 
 data class LocusProgress(
     val locusId: Int,
-    val mastered: Boolean = false,
+    val repetitions: Int = 0,
+    val easeFactor: Float = 2.5f,
+    val intervalMinutes: Long = 0L,
+    val lastReviewedTimestamp: Long = 0L,
     val nextReviewTimestamp: Long = 0L,
-    val reviewCount: Int = 0
-)
+    val lapses: Int = 0,
+    val customMemoryHook: String? = null
+) {
+    val mastered: Boolean
+        get() = repetitions >= 1
+}
 
 data class WalkSessionState(
     val queue: List<Int> = emptyList(),
     val currentIndex: Int = 0,
     val isHintShown: Boolean = false,
     val isAnswerRevealed: Boolean = false,
+    val selectedGenderGuess: NounGender? = null,
     val isCompleted: Boolean = false,
     val filter: WalkFilter = WalkFilter.ALL,
     val sessionGotItCount: Int = 0,
@@ -60,25 +88,51 @@ data class WalkSessionState(
         get() = (currentIndex + 1).coerceAtMost(queue.size.coerceAtLeast(1))
 }
 
+data class FindItSessionState(
+    val queue: List<Int> = emptyList(),
+    val currentIndex: Int = 0,
+    val usePhrasePrompt: Boolean = false,
+    val isSpotlightHintActive: Boolean = false,
+    val lastMatchedLocusId: Int? = null,
+    val lastWrongLocusId: Int? = null,
+    val firstTryHits: Int = 0,
+    val hadMissOnCurrent: Boolean = false,
+    val isCompleted: Boolean = false
+) {
+    val targetLocusId: Int?
+        get() = if (!isCompleted && currentIndex in queue.indices) queue[currentIndex] else null
+
+    val currentRoundNumber: Int
+        get() = (currentIndex + 1).coerceAtMost(queue.size.coerceAtLeast(1))
+}
+
 data class PalaceUiState(
     val loci: List<LocusItem> = PalaceData.kitchenLoci,
     val progressMap: Map<Int, LocusProgress> = emptyMap(),
     val streak: Int = 0,
     val mode: PalaceMode = PalaceMode.EXPLORE,
+    val atmosphere: RoomAtmosphere = RoomAtmosphere.MORNING,
     val showExploreVisualAids: Boolean = true,
     val isSfxMuted: Boolean = false,
     val selectedExploreLocusId: Int? = null,
     val walkSession: WalkSessionState = WalkSessionState(),
+    val findItSession: FindItSessionState = FindItSessionState(),
     val isTtsReady: Boolean = false,
     val isTtsSpeaking: Boolean = false,
     val ttsError: String? = null,
     val statusNotice: String? = null
 ) {
+    val nowMs: Long
+        get() = System.currentTimeMillis()
+
     val masteredCount: Int
-        get() = loci.count { progressMap[it.id]?.mastered == true }
+        get() = loci.count { SrsScheduler.memoryStrength(progressMap[it.id], nowMs) >= 0.5f }
+
+    val dueCount: Int
+        get() = loci.count { SrsScheduler.isDue(progressMap[it.id], nowMs) }
 
     val unmasteredCount: Int
-        get() = loci.size - masteredCount
+        get() = loci.count { (progressMap[it.id]?.repetitions ?: 0) == 0 }
 
     val selectedExploreLocus: LocusItem?
         get() = loci.find { it.id == selectedExploreLocusId }
@@ -86,5 +140,13 @@ data class PalaceUiState(
     val activeWalkLocus: LocusItem?
         get() = walkSession.activeLocusId?.let { activeId -> loci.find { it.id == activeId } }
 
+    val activeFindItLocus: LocusItem?
+        get() = findItSession.targetLocusId?.let { targetId -> loci.find { it.id == targetId } }
+
     fun isMastered(locusId: Int): Boolean = progressMap[locusId]?.mastered == true
+
+    fun effectiveMemoryHook(locus: LocusItem): String {
+        val custom = progressMap[locus.id]?.customMemoryHook
+        return if (!custom.isNullOrBlank()) custom else locus.memoryHook
+    }
 }

@@ -111,7 +111,13 @@ class KitchenGameEngine {
     var knifeSlashTimer: Float = 0f
     var orangeSplit: Float = 0f
 
-    // #10 Wall Shelf (el plato) — weighty ceramic platter wobble + gleaming stars
+    // Dynamic atmospheric crossfade (Morning / Golden Hour / Candlelit Dusk)
+    var targetAtmosphere: RoomAtmosphere = RoomAtmosphere.MORNING
+    var goldenBlend: Float = 0f
+    var duskBlend: Float = 0f
+    var wrongShakeTimer: Float = 0f
+
+    // #10 Wall Shelf (el plato) — weighty ceramic platter settle + gleaming glint
     var platterAngle: Float = 0f
     private var platterVel: Float = 0f
     var platterGlintTimer: Float = 0f
@@ -135,17 +141,24 @@ class KitchenGameEngine {
         val dt = rawDt.coerceIn(0.001f, 0.05f)
         elapsedSeconds += dt
 
-        // 1. Door hinge spring-damper
+        // Smooth 60fps atmospheric light grading transitions
+        val targetGolden = if (targetAtmosphere == RoomAtmosphere.GOLDEN_HOUR) 1f else 0f
+        val targetDusk = if (targetAtmosphere == RoomAtmosphere.CANDLELIT_DUSK) 1f else 0f
+        goldenBlend += (targetGolden - goldenBlend) * (dt * 3.8f).coerceAtMost(1f)
+        duskBlend += (targetDusk - duskBlend) * (dt * 3.8f).coerceAtMost(1f)
+        wrongShakeTimer = (wrongShakeTimer - dt * 3.2f).coerceAtLeast(0f)
+
+        // 1. Weighted walnut door hinge spring-damper (dignified architectural motion)
         val doorTarget = if (doorOpen) 1f else 0f
-        val doorForce = (doorTarget - doorAngle) * 76f - doorVelocity * 11.5f
+        val doorForce = (doorTarget - doorAngle) * 58f - doorVelocity * 12.8f
         doorVelocity += doorForce * dt
-        doorAngle = (doorAngle + doorVelocity * dt).coerceIn(-0.04f, 1.12f)
+        doorAngle = (doorAngle + doorVelocity * dt).coerceIn(-0.02f, 1.04f)
 
         // 2. Window shutters spring-damper
         val winTarget = if (windowOpen) 1f else 0f
-        val winForce = (winTarget - windowAngle) * 85f - windowVelocity * 11f
+        val winForce = (winTarget - windowAngle) * 62f - windowVelocity * 12.4f
         windowVelocity += winForce * dt
-        windowAngle = (windowAngle + windowVelocity * dt).coerceIn(-0.04f, 1.14f)
+        windowAngle = (windowAngle + windowVelocity * dt).coerceIn(-0.02f, 1.05f)
         windowGustEnergy = (windowGustEnergy - dt * 0.55f).coerceAtLeast(if (windowOpen) 0.35f else 0f)
 
         // 3. Refrigerator ajar + icy vibration shiver
@@ -339,33 +352,37 @@ class KitchenGameEngine {
 
             7 -> {
                 tableCrumbPulse = 1f
-                toastHopVel = -0.16f
-                spawnToastCrumbs(0.47f, 0.61f, 16)
+                toastHopVel = -0.06f
+                spawnToastCrumbs(0.47f, 0.61f, 12)
                 FoleySound.TABLE_CRUMBS
             }
 
             8 -> {
-                chairRockVel = -2.8f
+                chairRockVel = -1.6f
                 chairWaveTimer = 1f
-                spawnRelaxStars(0.34f, 0.70f, 8)
+                spawnRelaxStars(0.34f, 0.70f, 5)
                 FoleySound.CHAIR_ROCK
             }
 
             9 -> {
                 knifeSlashTimer = 1f
-                spawnCitrusDrops(0.545f, 0.56f, 12)
+                spawnCitrusDrops(0.545f, 0.56f, 8)
                 FoleySound.KNIFE_SLICE
             }
 
             10 -> {
-                platterVel = 2.9f
+                platterVel = 1.6f
                 platterGlintTimer = 1f
-                spawnGoldGlints(0.68f, 0.14f, 9)
+                spawnGoldGlints(0.68f, 0.14f, 6)
                 FoleySound.PLATTER_CLINK
             }
 
             else -> FoleySound.PLATTER_CLINK
         }
+    }
+
+    fun triggerWrongGuessNudge() {
+        wrongShakeTimer = 1f
     }
 
     /**
@@ -404,19 +421,20 @@ class KitchenGameEngine {
     }
 
     private fun spawnAmbientSunDust(initialRandomLife: Boolean) {
-        val maxLife = 4.5f + rng.nextFloat() * 3.5f
+        val maxLife = 5.0f + rng.nextFloat() * 4.0f
+        val isDusk = duskBlend > 0.45f
         particles.add(
             GameParticle(
-                x = 0.20f + rng.nextFloat() * 0.60f,
-                y = 0.14f + rng.nextFloat() * 0.68f,
-                vx = 0.008f + rng.nextFloat() * 0.010f,
-                vy = 0.004f + rng.nextFloat() * 0.008f,
-                radius = 0.003f + rng.nextFloat() * 0.0035f,
+                x = 0.18f + rng.nextFloat() * 0.64f,
+                y = 0.16f + rng.nextFloat() * 0.66f,
+                vx = (if (isDusk) (rng.nextFloat() - 0.5f) * 0.012f else 0.006f + rng.nextFloat() * 0.008f),
+                vy = (if (isDusk) -0.006f - rng.nextFloat() * 0.006f else 0.003f + rng.nextFloat() * 0.006f),
+                radius = 0.0024f + rng.nextFloat() * 0.0026f,
                 rotation = rng.nextFloat() * 360f,
-                rotSpeed = 12f,
+                rotSpeed = 8f,
                 life = if (initialRandomLife) rng.nextFloat() * maxLife else 0f,
                 maxLife = maxLife,
-                color = Color(0xFFFFEBA8),
+                color = if (isDusk) Color(0xFFFFCA6B) else Color(0xFFFFF0C4),
                 kind = ParticleKind.SUN_DUST
             )
         )

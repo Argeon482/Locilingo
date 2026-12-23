@@ -2,11 +2,14 @@ package com.example
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.launch
 
 class PalaceViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -16,6 +19,7 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
 
     val gameEngine = KitchenGameEngine()
     private val foleySoundEngine = FoleySoundEngine(application)
+    private var findItSpeakJob: Job? = null
 
     private val ttsManager = TtsManager(application) { isReady, isSpeaking, errorMessage ->
         _uiState.update { state ->
@@ -30,57 +34,89 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
     init {
         val saved = storage.load()
         foleySoundEngine.setMuted(saved.isSfxMuted)
+        gameEngine.targetAtmosphere = saved.atmosphere
         _uiState.update { state ->
             state.copy(
                 progressMap = saved.progressMap,
                 streak = saved.streak,
-                isSfxMuted = saved.isSfxMuted
+                isSfxMuted = saved.isSfxMuted,
+                atmosphere = saved.atmosphere
             )
         }
     }
 
     fun selectMode(mode: PalaceMode) {
         if (mode == _uiState.value.mode) return
+        findItSpeakJob?.cancel()
         ttsManager.stop()
-        if (mode == PalaceMode.WALK_RECALL) {
-            startWalkSession(filter = defaultWalkFilter())
-        } else {
-            _uiState.update { state ->
-                state.copy(
-                    mode = PalaceMode.EXPLORE,
-                    statusNotice = null
-                )
+        when (mode) {
+            PalaceMode.EXPLORE -> {
+                _uiState.update { state ->
+                    state.copy(
+                        mode = PalaceMode.EXPLORE,
+                        statusNotice = null
+                    )
+                }
+            }
+
+            PalaceMode.WALK_RECALL -> {
+                startWalkSession(filter = defaultWalkFilter())
+            }
+
+            PalaceMode.FIND_IT -> {
+                startFindItSession()
             }
         }
     }
 
+    fun cycleAtmosphere() {
+        val next = _uiState.value.atmosphere.next()
+        gameEngine.targetAtmosphere = next
+        storage.saveAtmosphere(next)
+        _uiState.update { state ->
+            state.copy(atmosphere = next)
+        }
+    }
+
     /**
-     * Direct furniture tap on the 2D kitchen canvas: triggers the prop's spring physics action,
-     * particle burst, and synthesized foley sound effect anytime!
+     * Direct fixture tap on the 2D kitchen canvas:
+     * - Explore: triggers weighted spring physics, subtle particles, and foley SFX.
+     * - Walk & Recall: triggers hint or replays prop action once revealed.
+     * - Find It: checks whether the learner located the spoken Spanish landmark.
      */
     fun onFurnitureTapped(locusId: Int) {
         val state = _uiState.value
         val locus = state.loci.find { it.id == locusId } ?: return
 
-        if (state.mode == PalaceMode.EXPLORE) {
-            val sound = gameEngine.triggerObject(locusId, forceActive = false)
-            foleySoundEngine.play(sound)
-            val actionFeedback = when (locusId) {
-                1 -> if (gameEngine.doorOpen) "Door swung open · Tap Pin #1 to study" else "Door closed"
-                2 -> if (gameEngine.windowOpen) "Window opened · Fresh vent breeze!" else "Window closed"
-                3 -> if (gameEngine.fridgeOpen) "Fridge humming · Icy chill!" else "Fridge closed"
-                4 -> if (gameEngine.stoveLit) "Stove lit · Giant pot simmering!" else "Stove off"
-                5 -> if (gameEngine.sinkRunning) "Sink running · Scrubbing dishes!" else "Sink turned off"
-                6 -> if (gameEngine.coffeeWarm) "Hot coffee poured · Warm palms!" else "Coffee mug resting"
-                else -> "${locus.landmark} · Tap Pin #${locus.id} to study"
-            }
-            _uiState.update { it.copy(statusNotice = actionFeedback) }
-        } else if (locusId == state.walkSession.activeLocusId) {
-            if (state.walkSession.isAnswerRevealed) {
+        when (state.mode) {
+            PalaceMode.EXPLORE -> {
                 val sound = gameEngine.triggerObject(locusId, forceActive = false)
                 foleySoundEngine.play(sound)
-            } else {
-                showWalkHint()
+                val actionFeedback = when (locusId) {
+                    1 -> if (gameEngine.doorOpen) "Door opened · Tap Pin #1 to study" else "Door closed"
+                    2 -> if (gameEngine.windowOpen) "Shutters opened · Breeze entering" else "Shutters closed"
+                    3 -> if (gameEngine.fridgeOpen) "Fridge opened · Cold hum active" else "Fridge closed"
+                    4 -> if (gameEngine.stoveLit) "Burner lit · Copper pot warming" else "Burner off"
+                    5 -> if (gameEngine.sinkRunning) "Tap running · Basin filling" else "Tap turned off"
+                    6 -> if (gameEngine.coffeeWarm) "Espresso poured · Stoneware warm" else "Mug resting"
+                    else -> "${locus.landmark} · Tap Pin #${locus.id} to study"
+                }
+                _uiState.update { it.copy(statusNotice = actionFeedback) }
+            }
+
+            PalaceMode.WALK_RECALL -> {
+                if (locusId == state.walkSession.activeLocusId) {
+                    if (state.walkSession.isAnswerRevealed) {
+                        val sound = gameEngine.triggerObject(locusId, forceActive = false)
+                        foleySoundEngine.play(sound)
+                    } else {
+                        showWalkHint()
+                    }
+                }
+            }
+
+            PalaceMode.FIND_IT -> {
+                handleFindItFixtureTap(locus)
             }
         }
     }
@@ -94,6 +130,11 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
                 statusNotice = null
             )
         }
+    }
+
+    fun replayObjectAction(locusId: Int) {
+        val sound = gameEngine.triggerObject(locusId, forceActive = false)
+        foleySoundEngine.play(sound)
     }
 
     fun dismissExploreSheet() {
@@ -117,46 +158,64 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun saveCustomMemoryHook(locusId: Int, hookText: String?) {
+        val cleaned = hookText?.trim()?.takeIf { it.isNotEmpty() }
+        val currentState = _uiState.value
+        val existing = currentState.progressMap[locusId] ?: LocusProgress(locusId)
+        val updated = existing.copy(customMemoryHook = cleaned)
+        val updatedMap = currentState.progressMap.toMutableMap().apply {
+            put(locusId, updated)
+        }
+        storage.save(updatedMap, currentState.streak)
+        _uiState.update {
+            it.copy(
+                progressMap = updatedMap,
+                statusNotice = if (cleaned != null) "Personal memory hook saved" else "Default memory hook restored"
+            )
+        }
+    }
+
     fun toggleMastered(locusId: Int) {
         val currentState = _uiState.value
         val existing = currentState.progressMap[locusId] ?: LocusProgress(locusId)
-        val nowMastered = !existing.mastered
-        val nextCount = if (nowMastered) existing.reviewCount + 1 else existing.reviewCount
-        val nextTimestamp = if (nowMastered) {
-            computeNextReviewTimestamp(nextCount)
+        val updated = if (!existing.mastered) {
+            SrsScheduler.evaluate(existing, locusId, RecallGrade.GOT_IT)
         } else {
-            System.currentTimeMillis()
+            existing.copy(
+                repetitions = 0,
+                intervalMinutes = 0L,
+                nextReviewTimestamp = 0L
+            )
         }
 
         val updatedMap = currentState.progressMap.toMutableMap().apply {
-            put(
-                locusId,
-                existing.copy(
-                    mastered = nowMastered,
-                    nextReviewTimestamp = nextTimestamp,
-                    reviewCount = nextCount
-                )
-            )
+            put(locusId, updated)
         }
         storage.save(updatedMap, currentState.streak)
         _uiState.update { it.copy(progressMap = updatedMap) }
     }
 
     fun startWalkSession(filter: WalkFilter = _uiState.value.walkSession.filter) {
+        findItSpeakJob?.cancel()
         val state = _uiState.value
-        val unmasteredIds = state.loci
-            .filter { state.progressMap[it.id]?.mastered != true }
+        val nowMs = System.currentTimeMillis()
+        val dueIds = state.loci
+            .filter { SrsScheduler.isDue(state.progressMap[it.id], nowMs) }
+            .map { it.id }
+        val newIds = state.loci
+            .filter { (state.progressMap[it.id]?.repetitions ?: 0) == 0 }
             .map { it.id }
 
-        val effectiveFilter = if (filter == WalkFilter.UNMASTERED && unmasteredIds.isEmpty()) {
-            WalkFilter.ALL
-        } else {
-            filter
+        val effectiveFilter = when (filter) {
+            WalkFilter.DUE -> if (dueIds.isNotEmpty()) WalkFilter.DUE else WalkFilter.ALL
+            WalkFilter.UNMASTERED -> if (newIds.isNotEmpty()) WalkFilter.UNMASTERED else WalkFilter.ALL
+            WalkFilter.ALL -> WalkFilter.ALL
         }
 
         val queue = when (effectiveFilter) {
+            WalkFilter.DUE -> dueIds
+            WalkFilter.UNMASTERED -> newIds
             WalkFilter.ALL -> state.loci.map { it.id }
-            WalkFilter.UNMASTERED -> unmasteredIds
         }
 
         ttsManager.stop()
@@ -171,12 +230,22 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
                     currentIndex = 0,
                     isHintShown = false,
                     isAnswerRevealed = false,
+                    selectedGenderGuess = null,
                     isCompleted = queue.isEmpty(),
                     filter = effectiveFilter,
                     sessionGotItCount = 0,
                     requeuedIds = emptySet(),
                     totalInitialStops = queue.size
                 )
+            )
+        }
+    }
+
+    fun selectWalkGenderGuess(gender: NounGender) {
+        _uiState.update { state ->
+            if (state.walkSession.isAnswerRevealed) state
+            else state.copy(
+                walkSession = state.walkSession.copy(selectedGenderGuess = gender)
             )
         }
     }
@@ -210,81 +279,204 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun markWalkGotIt() {
+    fun gradeWalkLocus(grade: RecallGrade) {
         val currentState = _uiState.value
         val session = currentState.walkSession
         val activeId = session.activeLocusId ?: return
 
-        val existing = currentState.progressMap[activeId] ?: LocusProgress(activeId)
-        val nextReviewCount = existing.reviewCount + 1
-        val updatedProgress = existing.copy(
-            mastered = true,
-            nextReviewTimestamp = computeNextReviewTimestamp(nextReviewCount),
-            reviewCount = nextReviewCount
-        )
+        val existing = currentState.progressMap[activeId]
+        val updatedProgress = SrsScheduler.evaluate(existing, activeId, grade)
         val updatedMap = currentState.progressMap.toMutableMap().apply {
             put(activeId, updatedProgress)
         }
-        val nextStreak = currentState.streak + 1
-        storage.save(updatedMap, nextStreak)
-
-        val nextIndex = session.currentIndex + 1
-        val completed = nextIndex >= session.queue.size
 
         ttsManager.stop()
         gameEngine.resetInteractiveStatesForRecall()
+
+        if (grade == RecallGrade.STILL_FUZZY) {
+            val resetStreak = 0
+            storage.save(updatedMap, resetStreak)
+            val updatedQueue = session.queue + activeId
+            val nextIndex = session.currentIndex + 1
+
+            _uiState.update { state ->
+                state.copy(
+                    progressMap = updatedMap,
+                    streak = resetStreak,
+                    statusNotice = "Queued Pin #$activeId for the end of this walk",
+                    walkSession = session.copy(
+                        queue = updatedQueue,
+                        currentIndex = nextIndex,
+                        isHintShown = false,
+                        isAnswerRevealed = false,
+                        selectedGenderGuess = null,
+                        isCompleted = false,
+                        requeuedIds = session.requeuedIds + activeId
+                    )
+                )
+            }
+        } else {
+            val nextStreak = currentState.streak + 1
+            storage.save(updatedMap, nextStreak)
+            foleySoundEngine.playStreakHarmonic(nextStreak)
+
+            val nextIndex = session.currentIndex + 1
+            val completed = nextIndex >= session.queue.size
+
+            _uiState.update { state ->
+                state.copy(
+                    progressMap = updatedMap,
+                    streak = nextStreak,
+                    statusNotice = null,
+                    walkSession = session.copy(
+                        currentIndex = nextIndex,
+                        isHintShown = false,
+                        isAnswerRevealed = false,
+                        selectedGenderGuess = null,
+                        isCompleted = completed,
+                        sessionGotItCount = session.sessionGotItCount + 1,
+                        requeuedIds = session.requeuedIds - activeId
+                    )
+                )
+            }
+        }
+    }
+
+    // --- Find It Spatial Listening Mode ---
+
+    fun startFindItSession(usePhrasePrompt: Boolean = _uiState.value.findItSession.usePhrasePrompt) {
+        findItSpeakJob?.cancel()
+        ttsManager.stop()
+        gameEngine.resetInteractiveStatesForRecall()
+
+        val shuffledIds = _uiState.value.loci.map { it.id }.shuffled()
+        val firstLocus = shuffledIds.firstOrNull()?.let { id ->
+            _uiState.value.loci.find { it.id == id }
+        }
+
         _uiState.update { state ->
             state.copy(
-                progressMap = updatedMap,
-                streak = nextStreak,
+                mode = PalaceMode.FIND_IT,
+                selectedExploreLocusId = null,
                 statusNotice = null,
-                walkSession = session.copy(
-                    currentIndex = nextIndex,
-                    isHintShown = false,
-                    isAnswerRevealed = false,
-                    isCompleted = completed,
-                    sessionGotItCount = session.sessionGotItCount + 1,
-                    requeuedIds = session.requeuedIds - activeId
+                findItSession = FindItSessionState(
+                    queue = shuffledIds,
+                    currentIndex = 0,
+                    usePhrasePrompt = usePhrasePrompt,
+                    isSpotlightHintActive = false,
+                    lastMatchedLocusId = null,
+                    lastWrongLocusId = null,
+                    firstTryHits = 0,
+                    hadMissOnCurrent = false,
+                    isCompleted = shuffledIds.isEmpty()
                 )
+            )
+        }
+
+        if (firstLocus != null) {
+            speakFindItTarget(firstLocus, usePhrasePrompt, delayMs = 260L)
+        }
+    }
+
+    fun setFindItPromptType(usePhrase: Boolean) {
+        val current = _uiState.value
+        if (current.findItSession.usePhrasePrompt == usePhrase) return
+        _uiState.update { state ->
+            state.copy(
+                findItSession = state.findItSession.copy(usePhrasePrompt = usePhrase)
+            )
+        }
+        current.activeFindItLocus?.let { target ->
+            speakFindItTarget(target, usePhrase, delayMs = 0L)
+        }
+    }
+
+    fun replayFindItAudio() {
+        val state = _uiState.value
+        val target = state.activeFindItLocus ?: return
+        speakFindItTarget(target, state.findItSession.usePhrasePrompt, delayMs = 0L)
+    }
+
+    fun activateFindItSpotlightHint() {
+        val targetId = _uiState.value.findItSession.targetLocusId ?: return
+        val sound = gameEngine.triggerObject(targetId, forceActive = true)
+        foleySoundEngine.play(sound, volume = 0.65f)
+        _uiState.update { state ->
+            state.copy(
+                findItSession = state.findItSession.copy(isSpotlightHintActive = true)
             )
         }
     }
 
-    fun markWalkStillFuzzy() {
-        val currentState = _uiState.value
-        val session = currentState.walkSession
-        val activeId = session.activeLocusId ?: return
+    private fun handleFindItFixtureTap(tappedLocus: LocusItem) {
+        val state = _uiState.value
+        val session = state.findItSession
+        val targetId = session.targetLocusId ?: return
 
-        val existing = currentState.progressMap[activeId] ?: LocusProgress(activeId)
-        val updatedProgress = existing.copy(
-            mastered = false,
-            nextReviewTimestamp = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(10)
-        )
-        val updatedMap = currentState.progressMap.toMutableMap().apply {
-            put(activeId, updatedProgress)
-        }
-        val resetStreak = 0
-        storage.save(updatedMap, resetStreak)
+        if (tappedLocus.id == targetId) {
+            // Correct spatial match! Play fixture animation + foley + classical harmonic
+            val foley = gameEngine.triggerObject(tappedLocus.id, forceActive = true)
+            foleySoundEngine.play(foley, volume = 0.85f)
 
-        val updatedQueue = session.queue + activeId
-        val nextIndex = session.currentIndex + 1
+            val nextStreak = state.streak + 1
+            foleySoundEngine.playStreakHarmonic(nextStreak)
+            storage.save(state.progressMap, nextStreak)
 
-        ttsManager.stop()
-        gameEngine.resetInteractiveStatesForRecall()
-        _uiState.update { state ->
-            state.copy(
-                progressMap = updatedMap,
-                streak = resetStreak,
-                statusNotice = "Queued Pin #$activeId for the end of this walk",
-                walkSession = session.copy(
-                    queue = updatedQueue,
-                    currentIndex = nextIndex,
-                    isHintShown = false,
-                    isAnswerRevealed = false,
-                    isCompleted = false,
-                    requeuedIds = session.requeuedIds + activeId
+            val nextFirstTry = if (!session.hadMissOnCurrent) session.firstTryHits + 1 else session.firstTryHits
+            val nextIndex = session.currentIndex + 1
+            val completed = nextIndex >= session.queue.size
+
+            _uiState.update { current ->
+                current.copy(
+                    streak = nextStreak,
+                    statusNotice = "${tappedLocus.spanishFull} · ${tappedLocus.landmark}",
+                    findItSession = session.copy(
+                        currentIndex = nextIndex,
+                        isSpotlightHintActive = false,
+                        lastMatchedLocusId = tappedLocus.id,
+                        lastWrongLocusId = null,
+                        firstTryHits = nextFirstTry,
+                        hadMissOnCurrent = false,
+                        isCompleted = completed
+                    )
                 )
-            )
+            }
+
+            if (!completed) {
+                val nextTargetId = session.queue[nextIndex]
+                val nextTarget = state.loci.find { it.id == nextTargetId }
+                if (nextTarget != null) {
+                    speakFindItTarget(nextTarget, session.usePhrasePrompt, delayMs = 950L)
+                }
+            }
+        } else {
+            // Gentle wrong-fixture nudge without breaking immersion
+            gameEngine.triggerWrongGuessNudge()
+            foleySoundEngine.play(FoleySound.SOFT_NUDGE, volume = 0.7f)
+            _uiState.update { current ->
+                current.copy(
+                    statusNotice = "That is the ${tappedLocus.landmark.lowercase()} — listen again",
+                    findItSession = session.copy(
+                        lastWrongLocusId = tappedLocus.id,
+                        hadMissOnCurrent = true
+                    )
+                )
+            }
+        }
+    }
+
+    private fun speakFindItTarget(locus: LocusItem, usePhrase: Boolean, delayMs: Long) {
+        findItSpeakJob?.cancel()
+        val spokenText = if (usePhrase) locus.exampleSpanish else locus.spanishFull
+        if (delayMs <= 0L) {
+            ttsManager.speak(spokenText)
+        } else {
+            findItSpeakJob = viewModelScope.launch {
+                delay(delayMs)
+                if (_uiState.value.mode == PalaceMode.FIND_IT && !_uiState.value.findItSession.isCompleted) {
+                    ttsManager.speak(spokenText)
+                }
+            }
         }
     }
 
@@ -296,20 +488,18 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(statusNotice = null) }
     }
 
-    private fun defaultWalkFilter(): WalkFilter = WalkFilter.ALL
-
-    private fun computeNextReviewTimestamp(reviewCount: Int): Long {
-        val days = when {
-            reviewCount <= 1 -> 1L
-            reviewCount == 2 -> 3L
-            reviewCount == 3 -> 7L
-            else -> 14L
+    private fun defaultWalkFilter(): WalkFilter {
+        val state = _uiState.value
+        return if (state.dueCount in 1 until state.loci.size) {
+            WalkFilter.DUE
+        } else {
+            WalkFilter.ALL
         }
-        return System.currentTimeMillis() + TimeUnit.DAYS.toMillis(days)
     }
 
     override fun onCleared() {
         super.onCleared()
+        findItSpeakJob?.cancel()
         ttsManager.shutdown()
         foleySoundEngine.release()
     }
