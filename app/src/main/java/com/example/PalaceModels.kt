@@ -35,8 +35,19 @@ enum class RecallGrade {
     EASY
 }
 
+data class PalaceRoom(
+    val id: Int,
+    val title: String,
+    val spanishTitle: String,
+    val floorLabel: String,
+    val pathwayNote: String,
+    val loci: List<LocusItem>
+)
+
 data class LocusItem(
     val id: Int,
+    val roomId: Int,
+    val roomOrder: Int,
     val landmark: String,
     val normalizedX: Float,
     val normalizedY: Float,
@@ -107,13 +118,15 @@ data class FindItSessionState(
 }
 
 data class PalaceUiState(
-    val loci: List<LocusItem> = PalaceData.kitchenLoci,
+    val rooms: List<PalaceRoom> = PalaceData.houseRooms,
+    val currentRoomId: Int = 1,
     val progressMap: Map<Int, LocusProgress> = emptyMap(),
     val streak: Int = 0,
     val mode: PalaceMode = PalaceMode.EXPLORE,
     val atmosphere: RoomAtmosphere = RoomAtmosphere.MORNING,
     val showExploreVisualAids: Boolean = true,
     val isSfxMuted: Boolean = false,
+    val showHousePathwaySheet: Boolean = false,
     val selectedExploreLocusId: Int? = null,
     val walkSession: WalkSessionState = WalkSessionState(),
     val findItSession: FindItSessionState = FindItSessionState(),
@@ -125,8 +138,35 @@ data class PalaceUiState(
     val nowMs: Long
         get() = System.currentTimeMillis()
 
+    val currentRoom: PalaceRoom
+        get() = rooms.find { it.id == currentRoomId } ?: rooms.first()
+
+    val loci: List<LocusItem>
+        get() = currentRoom.loci
+
+    val allLoci: List<LocusItem>
+        get() = PalaceData.allLoci
+
+    val currentRoomIndex: Int
+        get() = rooms.indexOfFirst { it.id == currentRoomId }.coerceAtLeast(0)
+
+    val hasNextRoom: Boolean
+        get() = currentRoomIndex < rooms.lastIndex
+
+    val hasPreviousRoom: Boolean
+        get() = currentRoomIndex > 0
+
+    val nextRoom: PalaceRoom?
+        get() = rooms.getOrNull(currentRoomIndex + 1)
+
+    val previousRoom: PalaceRoom?
+        get() = rooms.getOrNull(currentRoomIndex - 1)
+
     val masteredCount: Int
         get() = loci.count { SrsScheduler.memoryStrength(progressMap[it.id], nowMs) >= 0.5f }
+
+    val totalHouseMasteredCount: Int
+        get() = allLoci.count { SrsScheduler.memoryStrength(progressMap[it.id], nowMs) >= 0.5f }
 
     val dueCount: Int
         get() = loci.count { SrsScheduler.isDue(progressMap[it.id], nowMs) }
@@ -142,6 +182,12 @@ data class PalaceUiState(
 
     val activeFindItLocus: LocusItem?
         get() = findItSession.targetLocusId?.let { targetId -> loci.find { it.id == targetId } }
+
+    fun roomMasteredCount(room: PalaceRoom): Int =
+        room.loci.count { SrsScheduler.memoryStrength(progressMap[it.id], nowMs) >= 0.5f }
+
+    fun roomDueCount(room: PalaceRoom): Int =
+        room.loci.count { SrsScheduler.isDue(progressMap[it.id], nowMs) }
 
     fun isMastered(locusId: Int): Boolean = progressMap[locusId]?.mastered == true
 

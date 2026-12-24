@@ -36,11 +36,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.TouchApp
@@ -99,12 +102,16 @@ fun LociLingoScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    // System back closes Close-Up inspection first, then returns to Explore mode
-    BackHandler(enabled = uiState.selectedExploreLocusId != null || uiState.mode != PalaceMode.EXPLORE) {
-        if (uiState.selectedExploreLocusId != null) {
-            viewModel.dismissExploreSheet()
-        } else {
-            viewModel.selectMode(PalaceMode.EXPLORE)
+    // System back closes House Pathway sheet or Close-Up inspection first, then returns to Explore mode
+    BackHandler(
+        enabled = uiState.showHousePathwaySheet ||
+            uiState.selectedExploreLocusId != null ||
+            uiState.mode != PalaceMode.EXPLORE
+    ) {
+        when {
+            uiState.showHousePathwaySheet -> viewModel.dismissHousePathway()
+            uiState.selectedExploreLocusId != null -> viewModel.dismissExploreSheet()
+            else -> viewModel.selectMode(PalaceMode.EXPLORE)
         }
     }
 
@@ -145,6 +152,7 @@ fun LociLingoScreen(
 
         // 1. FULL-BLEED REAL-TIME OPENGL ES 3.0 ARCHITECTURAL LOFT VIEWPORT
         Loft3DViewport(
+            roomId = uiState.currentRoomId,
             loci = uiState.loci,
             progressMap = uiState.progressMap,
             engine = viewModel.gameEngine,
@@ -164,7 +172,7 @@ fun LociLingoScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(175.dp)
+                .height(185.dp)
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
@@ -186,11 +194,14 @@ fun LociLingoScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
             PalaceTopBar(
+                currentRoom = uiState.currentRoom,
+                totalRooms = uiState.rooms.size,
                 streak = uiState.streak,
                 dueCount = uiState.dueCount,
                 masteredCount = uiState.masteredCount,
                 totalCount = uiState.loci.size,
                 isSfxMuted = uiState.isSfxMuted,
+                onOpenPathway = viewModel::openHousePathway,
                 onToggleSfxMuted = viewModel::toggleSfxMuted
             )
 
@@ -210,7 +221,7 @@ fun LociLingoScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Secondary compact architectural bar: Time-of-Day Lighting + Pin Visibility toggle
+            // Secondary compact architectural bar: Atmosphere + Prev/Next Room Pathway + Pins toggle
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -221,55 +232,68 @@ fun LociLingoScreen(
                     onClick = viewModel::cycleAtmosphere
                 )
 
-                if (uiState.mode == PalaceMode.EXPLORE && uiState.selectedExploreLocusId == null) {
-                    Surface(
-                        onClick = viewModel::toggleExploreVisualAids,
-                        shape = RoundedCornerShape(50),
-                        color = ObsidianPin.copy(alpha = 0.78f),
-                        border = BorderStroke(1.dp, GlassBorderLight),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("visual_aids_toggle_button")
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    RoomStepCapsule(
+                        hasPrevious = uiState.hasPreviousRoom,
+                        hasNext = uiState.hasNextRoom,
+                        onPreviousRoom = viewModel::goToPreviousRoom,
+                        onNextRoom = viewModel::goToNextRoom
+                    )
+
+                    if (uiState.mode == PalaceMode.EXPLORE && uiState.selectedExploreLocusId == null) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Surface(
+                            onClick = viewModel::toggleExploreVisualAids,
+                            shape = RoundedCornerShape(50),
+                            color = ObsidianPin.copy(alpha = 0.78f),
+                            border = BorderStroke(1.dp, GlassBorderLight),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("visual_aids_toggle_button")
                         ) {
-                            Icon(
-                                imageVector = if (uiState.showExploreVisualAids) {
-                                    Icons.Rounded.Visibility
-                                } else {
-                                    Icons.Rounded.VisibilityOff
-                                },
-                                contentDescription = stringResource(
-                                    if (uiState.showExploreVisualAids) R.string.visual_aids_on_cd else R.string.visual_aids_off_cd
-                                ),
-                                tint = if (uiState.showExploreVisualAids) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (uiState.showExploreVisualAids) "Pins On" else "Pins Off",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (uiState.showExploreVisualAids) {
+                                        Icons.Rounded.Visibility
+                                    } else {
+                                        Icons.Rounded.VisibilityOff
+                                    },
+                                    contentDescription = stringResource(
+                                        if (uiState.showExploreVisualAids) R.string.visual_aids_on_cd else R.string.visual_aids_off_cd
+                                    ),
+                                    tint = if (uiState.showExploreVisualAids) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (uiState.showExploreVisualAids) "Pins" else "Hidden",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 3. FLOATING STATUS TOAST (centered neatly above the bottom deck)
+        // 3. FLOATING STATUS TOAST (centered neatly below the top HUD)
         StatusToastOverlay(
             notice = uiState.statusNotice ?: uiState.ttsError,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 154.dp)
+                .padding(top = 166.dp)
         )
 
         // 4. FLOATING BOTTOM (OR SIDE-DOCKED ON TABLETS) ACTION & CLOSE-UP INSPECTION DECK
@@ -292,6 +316,20 @@ fun LociLingoScreen(
             ModeActionPanel(
                 uiState = uiState,
                 viewModel = viewModel
+            )
+        }
+
+        // 5. FULL 10-ROOM ARCHITECTURAL HOUSE PATHWAY SHEET
+        AnimatedVisibility(
+            visible = uiState.showHousePathwaySheet,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            HousePathwaySheet(
+                uiState = uiState,
+                onSelectRoom = viewModel::selectRoom,
+                onDismiss = viewModel::dismissHousePathway
             )
         }
     }
@@ -337,9 +375,12 @@ private fun ModeActionPanel(
             val activeLocus = uiState.activeWalkLocus
             if (uiState.walkSession.isCompleted || activeLocus == null) {
                 WalkCompleteCard(
+                    roomSpanishTitle = uiState.currentRoom.spanishTitle,
                     streak = uiState.streak,
                     masteredCount = uiState.masteredCount,
                     totalCount = uiState.loci.size,
+                    nextRoomTitle = uiState.nextRoom?.title,
+                    onNextRoom = if (uiState.hasNextRoom) viewModel::goToNextRoom else null,
                     onWalkAgain = { viewModel.startWalkSession(WalkFilter.ALL) },
                     onBackToExplore = { viewModel.selectMode(PalaceMode.EXPLORE) }
                 )
@@ -368,6 +409,8 @@ private fun ModeActionPanel(
                     firstTryHits = session.firstTryHits,
                     totalCount = session.queue.size.coerceAtLeast(1),
                     streak = uiState.streak,
+                    nextRoomTitle = uiState.nextRoom?.title,
+                    onNextRoom = if (uiState.hasNextRoom) viewModel::goToNextRoom else null,
                     onPlayAgain = { viewModel.startFindItSession(session.usePhrasePrompt) },
                     onBackToExplore = { viewModel.selectMode(PalaceMode.EXPLORE) }
                 )
@@ -390,11 +433,14 @@ private fun ModeActionPanel(
 
 @Composable
 private fun PalaceTopBar(
+    currentRoom: PalaceRoom,
+    totalRooms: Int,
     streak: Int,
     dueCount: Int,
     masteredCount: Int,
     totalCount: Int,
     isSfxMuted: Boolean,
+    onOpenPathway: () -> Unit,
     onToggleSfxMuted: () -> Unit
 ) {
     val genderColors = LocalLociGenderColors.current
@@ -403,22 +449,63 @@ private fun PalaceTopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${stringResource(R.string.room_title)} · ${stringResource(R.string.room_subtitle)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        Surface(
+            onClick = onOpenPathway,
+            shape = RoundedCornerShape(16.dp),
+            color = ObsidianPin.copy(alpha = 0.80f),
+            border = BorderStroke(1.dp, GlassBorderLight),
+            modifier = Modifier
+                .weight(1f)
+                .minimumInteractiveComponentSize()
+                .testTag("house_pathway_button")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                ) {
+                    Text(
+                        text = currentRoom.id.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = currentRoom.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${currentRoom.spanishTitle} · ${currentRoom.id}/$totalRooms",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = stringResource(R.string.open_pathway_cd),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
+
+        Spacer(modifier = Modifier.width(6.dp))
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -499,6 +586,55 @@ private fun PalaceTopBar(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoomStepCapsule(
+    hasPrevious: Boolean,
+    hasNext: Boolean,
+    onPreviousRoom: () -> Unit,
+    onNextRoom: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = ObsidianPin.copy(alpha = 0.78f),
+        border = BorderStroke(1.dp, GlassBorderLight)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onPreviousRoom,
+                enabled = hasPrevious,
+                modifier = Modifier.testTag("prev_room_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                    contentDescription = stringResource(R.string.prev_room_cd),
+                    tint = if (hasPrevious) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                    },
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            IconButton(
+                onClick = onNextRoom,
+                enabled = hasNext,
+                modifier = Modifier.testTag("next_room_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = stringResource(R.string.next_room_cd),
+                    tint = if (hasNext) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                    },
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }
@@ -738,7 +874,7 @@ private fun ExploreQuickBar(
                                     .background(accent)
                             ) {
                                 Text(
-                                    text = locus.id.toString(),
+                                    text = locus.roomOrder.toString(),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFF0F1215),
                                     fontWeight = FontWeight.Bold

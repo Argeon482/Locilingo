@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -131,7 +132,7 @@ fun ExploreCloseUpDeck(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
-                            text = locus.id.toString(),
+                            text = locus.roomOrder.toString(),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF0F1215)
@@ -442,7 +443,7 @@ fun WalkRecallCard(
                             .verticalScroll(rememberScrollState())
                     ) {
                         Text(
-                            text = stringResource(R.string.pin_landmark_header, locus.id, locus.landmark),
+                            text = stringResource(R.string.pin_landmark_header, locus.roomOrder, locus.landmark),
                             style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -586,7 +587,7 @@ fun WalkRecallCard(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = stringResource(R.string.pin_landmark_header, locus.id, locus.landmark),
+                                        text = stringResource(R.string.pin_landmark_header, locus.roomOrder, locus.landmark),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -685,9 +686,12 @@ fun WalkRecallCard(
 
 @Composable
 fun WalkCompleteCard(
+    roomSpanishTitle: String,
     streak: Int,
     masteredCount: Int,
     totalCount: Int,
+    nextRoomTitle: String? = null,
+    onNextRoom: (() -> Unit)? = null,
     onWalkAgain: () -> Unit,
     onBackToExplore: () -> Unit,
     modifier: Modifier = Modifier
@@ -728,7 +732,7 @@ fun WalkCompleteCard(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = stringResource(R.string.walk_complete_subtitle),
+                text = stringResource(R.string.walk_complete_subtitle_room, roomSpanishTitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -831,6 +835,29 @@ fun WalkCompleteCard(
                     Text(
                         text = stringResource(R.string.walk_again),
                         style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+
+            if (nextRoomTitle != null && onNextRoom != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = onNextRoom,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("walk_next_room_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.next_room_button, nextRoomTitle),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }

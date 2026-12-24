@@ -5,7 +5,6 @@ import com.example.KitchenGameEngine
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -28,8 +27,9 @@ private class Particle3D(
 )
 
 /**
- * Real-time 3D OpenGL ES 3.0 point-sprite particle engine synchronized with the loft kitchen's
- * 10 interactive fixtures (sunlight dust motes, steam, frost, embers, bubbles, crumbs, sparks).
+ * Real-time 3D OpenGL ES 3.0 point-sprite particle engine synchronized across all 10 rooms
+ * (kitchen steam/frost/embers/bubbles, living room hearth sparks, bathroom shower mist,
+ * laundry steam/suds, rooftop grill smoke & fountain droplets, and ambient architectural dust).
  */
 class Loft3DParticles {
 
@@ -101,136 +101,13 @@ class Loft3DParticles {
         fxTimer += dt
         if (fxTimer >= 0.11f) {
             fxTimer = 0f
-            // #1 Open brass-porthole door warm dust sparkles
-            if (engine.doorOpen && rng.nextFloat() < 0.55f) {
-                emit(
-                    x = -3.45f + randRange(-0.22f, 0.22f),
-                    y = 1.25f + randRange(-0.45f, 0.45f),
-                    z = 1.15f + randRange(-0.30f, 0.30f),
-                    vx = 0.22f + rng.nextFloat() * 0.18f,
-                    vy = randRange(-0.04f, 0.08f),
-                    vz = randRange(-0.08f, 0.08f),
-                    r = 1.0f, g = 0.86f, b = 0.55f, alpha = 0.65f,
-                    size = 0.09f, maxLife = 1.2f
-                )
-            }
-            // #2 Open loft window breeze motes
-            if (engine.windowOpen) {
-                emit(
-                    x = -1.25f + randRange(-0.75f, 0.75f),
-                    y = 1.95f + randRange(-0.55f, 0.55f),
-                    z = -2.95f,
-                    vx = randRange(0.10f, 0.32f),
-                    vy = randRange(-0.08f, 0.06f),
-                    vz = 0.45f + rng.nextFloat() * 0.35f,
-                    r = 0.88f, g = 0.94f, b = 1.0f, alpha = 0.45f,
-                    size = 0.085f, maxLife = 1.4f
-                )
-            }
-            // #3 Open fridge cold frost mist
-            if (engine.fridgeOpen) {
-                emit(
-                    x = -3.05f + randRange(-0.32f, 0.32f),
-                    y = 1.35f + randRange(-0.40f, 0.35f),
-                    z = -2.02f,
-                    vx = randRange(-0.08f, 0.12f),
-                    vy = -0.18f - rng.nextFloat() * 0.12f,
-                    vz = 0.16f + rng.nextFloat() * 0.12f,
-                    r = 0.74f, g = 0.91f, b = 1.0f, alpha = 0.52f,
-                    size = 0.13f, maxLife = 1.2f
-                )
-            }
-            // #4 Lit gas stove steam & warm embers
-            if (engine.stoveLit) {
-                emit(
-                    x = 0.65f + randRange(-0.14f, 0.14f),
-                    y = 1.22f,
-                    z = -2.55f + randRange(-0.12f, 0.12f),
-                    vx = randRange(-0.05f, 0.05f),
-                    vy = 0.36f + rng.nextFloat() * 0.18f,
-                    vz = randRange(-0.05f, 0.05f),
-                    r = 0.95f, g = 0.96f, b = 0.98f, alpha = 0.34f,
-                    size = 0.22f, maxLife = 1.35f
-                )
-                if (rng.nextFloat() < 0.45f) {
-                    emit(
-                        x = 0.65f + randRange(-0.18f, 0.18f),
-                        y = 0.96f,
-                        z = -2.55f + randRange(-0.15f, 0.15f),
-                        vx = randRange(-0.14f, 0.14f),
-                        vy = 0.42f + rng.nextFloat() * 0.22f,
-                        vz = randRange(-0.14f, 0.14f),
-                        r = 1.0f, g = 0.66f, b = 0.22f, alpha = 0.85f,
-                        size = 0.07f, maxLife = 0.55f
-                    )
-                }
-            }
-            // #5 Running sink translucent bubbles
-            if (engine.sinkRunning) {
-                emit(
-                    x = 2.42f + randRange(-0.20f, 0.20f),
-                    y = 0.92f,
-                    z = -2.58f + randRange(-0.14f, 0.14f),
-                    vx = randRange(-0.08f, 0.08f),
-                    vy = 0.24f + rng.nextFloat() * 0.18f,
-                    vz = randRange(-0.08f, 0.08f),
-                    r = 0.78f, g = 0.94f, b = 1.0f, alpha = 0.58f,
-                    size = 0.11f, maxLife = 1.15f
-                )
-            }
-            // #6 Warm stoneware espresso mug steam
-            if (engine.coffeeWarm) {
-                emit(
-                    x = 3.04f + randRange(-0.06f, 0.06f),
-                    y = 1.08f,
-                    z = -0.35f + randRange(-0.06f, 0.06f),
-                    vx = randRange(-0.04f, 0.04f),
-                    vy = 0.26f + rng.nextFloat() * 0.12f,
-                    vz = randRange(-0.04f, 0.04f),
-                    r = 0.98f, g = 0.94f, b = 0.88f, alpha = 0.36f,
-                    size = 0.16f, maxLife = 1.25f
-                )
-            }
-            // #7 Bread crumbs tumbling onto the oak dining table
-            if (engine.tableCrumbPulse > 0.45f) {
-                repeat(2) {
-                    emit(
-                        x = -0.35f + randRange(-0.14f, 0.14f),
-                        y = 0.94f,
-                        z = 0.70f + randRange(-0.12f, 0.12f),
-                        vx = randRange(-0.45f, 0.45f),
-                        vy = 0.35f + rng.nextFloat() * 0.25f,
-                        vz = randRange(-0.45f, 0.45f),
-                        r = 0.86f, g = 0.65f, b = 0.36f, alpha = 0.92f,
-                        size = 0.065f, maxLife = 1.4f, gravity = -1.6f, floorY = 0.83f
-                    )
-                }
-            }
-            // #9 Citrus droplets when chef's knife slices orange
-            if (engine.knifeSlashTimer > 0.50f) {
-                emit(
-                    x = 0.62f + randRange(-0.06f, 0.06f),
-                    y = 0.92f,
-                    z = 0.48f + randRange(-0.06f, 0.06f),
-                    vx = randRange(-0.45f, 0.45f),
-                    vy = 0.42f + rng.nextFloat() * 0.28f,
-                    vz = randRange(-0.45f, 0.45f),
-                    r = 1.0f, g = 0.68f, b = 0.18f, alpha = 0.88f,
-                    size = 0.07f, maxLife = 0.65f, gravity = -1.8f, floorY = 0.83f
-                )
-            }
-            // #10 Glaze sheen glint on wall platter
-            if (engine.platterGlintTimer > 0.35f) {
-                emit(
-                    x = 2.35f + randRange(-0.26f, 0.26f),
-                    y = 2.38f + randRange(-0.12f, 0.18f),
-                    z = -2.74f,
-                    vx = randRange(-0.08f, 0.08f),
-                    vy = 0.10f,
-                    vz = 0.08f,
-                    r = 0.98f, g = 0.90f, b = 0.66f, alpha = 0.78f,
-                    size = 0.10f, maxLife = 0.75f
-                )
+            when (engine.activeRoomId) {
+                1 -> emitKitchenParticles(engine)
+                3 -> emitLivingRoomParticles(engine)
+                7 -> emitBathroomParticles(engine)
+                8 -> emitLaundryParticles(engine)
+                9 -> emitTerraceParticles(engine)
+                else -> emitGeneralRoomPulseParticles(engine)
             }
         }
 
@@ -251,6 +128,88 @@ class Loft3DParticles {
                 p.vy = -p.vy * 0.32f
                 p.vx *= 0.65f
                 p.vz *= 0.65f
+            }
+        }
+    }
+
+    private fun emitKitchenParticles(engine: KitchenGameEngine) {
+        if (engine.doorOpen && rng.nextFloat() < 0.55f) {
+            emit(-3.45f + randRange(-0.22f, 0.22f), 1.25f + randRange(-0.45f, 0.45f), 1.15f + randRange(-0.30f, 0.30f), 0.22f + rng.nextFloat() * 0.18f, randRange(-0.04f, 0.08f), randRange(-0.08f, 0.08f), 1.0f, 0.86f, 0.55f, 0.65f, 0.09f, 1.2f)
+        }
+        if (engine.windowOpen) {
+            emit(-1.25f + randRange(-0.75f, 0.75f), 1.95f + randRange(-0.55f, 0.55f), -2.95f, randRange(0.10f, 0.32f), randRange(-0.08f, 0.06f), 0.45f + rng.nextFloat() * 0.35f, 0.88f, 0.94f, 1.0f, 0.45f, 0.085f, 1.4f)
+        }
+        if (engine.fridgeOpen) {
+            emit(-3.05f + randRange(-0.32f, 0.32f), 1.35f + randRange(-0.40f, 0.35f), -2.02f, randRange(-0.08f, 0.12f), -0.18f - rng.nextFloat() * 0.12f, 0.16f + rng.nextFloat() * 0.12f, 0.74f, 0.91f, 1.0f, 0.52f, 0.13f, 1.2f)
+        }
+        if (engine.stoveLit) {
+            emit(0.65f + randRange(-0.14f, 0.14f), 1.22f, -2.55f + randRange(-0.12f, 0.12f), randRange(-0.05f, 0.05f), 0.36f + rng.nextFloat() * 0.18f, randRange(-0.05f, 0.05f), 0.95f, 0.96f, 0.98f, 0.34f, 0.22f, 1.35f)
+            if (rng.nextFloat() < 0.45f) {
+                emit(0.65f + randRange(-0.18f, 0.18f), 0.96f, -2.55f + randRange(-0.15f, 0.15f), randRange(-0.14f, 0.14f), 0.42f + rng.nextFloat() * 0.22f, randRange(-0.14f, 0.14f), 1.0f, 0.66f, 0.22f, 0.85f, 0.07f, 0.55f)
+            }
+        }
+        if (engine.sinkRunning) {
+            emit(2.42f + randRange(-0.20f, 0.20f), 0.92f, -2.58f + randRange(-0.14f, 0.14f), randRange(-0.08f, 0.08f), 0.24f + rng.nextFloat() * 0.18f, randRange(-0.08f, 0.08f), 0.78f, 0.94f, 1.0f, 0.58f, 0.11f, 1.15f)
+        }
+        if (engine.coffeeWarm) {
+            emit(3.04f + randRange(-0.06f, 0.06f), 1.08f, -0.35f + randRange(-0.06f, 0.06f), randRange(-0.04f, 0.04f), 0.26f + rng.nextFloat() * 0.12f, randRange(-0.04f, 0.04f), 0.98f, 0.94f, 0.88f, 0.36f, 0.16f, 1.25f)
+        }
+        if (engine.tableCrumbPulse > 0.45f) {
+            repeat(2) {
+                emit(-0.35f + randRange(-0.14f, 0.14f), 0.94f, 0.70f + randRange(-0.12f, 0.12f), randRange(-0.45f, 0.45f), 0.35f + rng.nextFloat() * 0.25f, randRange(-0.45f, 0.45f), 0.86f, 0.65f, 0.36f, 0.92f, 0.065f, 1.4f, -1.6f, 0.83f)
+            }
+        }
+        if (engine.knifeSlashTimer > 0.50f) {
+            emit(0.62f + randRange(-0.06f, 0.06f), 0.92f, 0.48f + randRange(-0.06f, 0.06f), randRange(-0.45f, 0.45f), 0.42f + rng.nextFloat() * 0.28f, randRange(-0.45f, 0.45f), 1.0f, 0.68f, 0.18f, 0.88f, 0.07f, 0.65f, -1.8f, 0.83f)
+        }
+        if (engine.platterGlintTimer > 0.35f) {
+            emit(2.35f + randRange(-0.26f, 0.26f), 2.38f + randRange(-0.12f, 0.18f), -2.74f, randRange(-0.08f, 0.08f), 0.10f, 0.08f, 0.98f, 0.90f, 0.66f, 0.78f, 0.10f, 0.75f)
+        }
+    }
+
+    private fun emitLivingRoomParticles(engine: KitchenGameEngine) {
+        if (engine.slotAnim[0] > 0.2f || rng.nextFloat() < 0.25f) {
+            emit(-3.46f + randRange(-0.14f, 0.14f), 0.56f, 0.55f + randRange(-0.22f, 0.22f), randRange(0.02f, 0.12f), 0.35f + rng.nextFloat() * 0.25f, randRange(-0.08f, 0.08f), 1.0f, 0.64f, 0.22f, 0.82f, 0.075f, 0.75f)
+        }
+        if (engine.slotAnim[8] > 0.2f) {
+            emit(2.75f, 0.98f, 0.25f, randRange(-0.03f, 0.03f), 0.24f, randRange(-0.03f, 0.03f), 1.0f, 0.84f, 0.40f, 0.68f, 0.065f, 0.70f)
+        }
+    }
+
+    private fun emitBathroomParticles(engine: KitchenGameEngine) {
+        if (engine.slotAnim[0] > 0.2f) {
+            emit(-3.30f + randRange(-0.28f, 0.28f), 0.22f, -1.65f + randRange(-0.28f, 0.28f), randRange(-0.12f, 0.12f), 0.32f, randRange(-0.12f, 0.12f), 0.84f, 0.94f, 1.0f, 0.38f, 0.18f, 1.2f)
+        }
+        if (engine.slotAnim[3] > 0.2f) {
+            emit(-0.65f + randRange(-0.55f, 0.55f), 0.68f, 0.35f + randRange(-0.25f, 0.25f), randRange(-0.05f, 0.05f), 0.22f, randRange(-0.05f, 0.05f), 0.92f, 0.96f, 1.0f, 0.34f, 0.20f, 1.35f)
+        }
+    }
+
+    private fun emitLaundryParticles(engine: KitchenGameEngine) {
+        if (engine.slotAnim[5] > 0.2f) {
+            emit(1.05f + randRange(-0.18f, 0.18f), 1.02f, 0.25f, randRange(-0.06f, 0.06f), 0.32f, randRange(-0.06f, 0.06f), 0.94f, 0.96f, 0.98f, 0.38f, 0.18f, 1.15f)
+        }
+        if (engine.slotAnim[0] > 0.2f) {
+            emit(-3.10f + randRange(-0.14f, 0.14f), 0.54f, -1.82f, randRange(-0.06f, 0.06f), 0.16f, 0.08f, 0.78f, 0.94f, 1.0f, 0.55f, 0.09f, 0.95f)
+        }
+    }
+
+    private fun emitTerraceParticles(engine: KitchenGameEngine) {
+        if (engine.slotAnim[0] > 0.2f) {
+            emit(-3.20f + randRange(-0.22f, 0.22f), 0.98f, -1.65f + randRange(-0.16f, 0.16f), randRange(-0.06f, 0.06f), 0.36f, randRange(-0.06f, 0.06f), 0.88f, 0.86f, 0.84f, 0.34f, 0.22f, 1.45f)
+        }
+        if (engine.slotAnim[7] > 0.2f || rng.nextFloat() < 0.35f) {
+            emit(2.25f + randRange(-0.20f, 0.20f), 0.86f, -1.75f + randRange(-0.20f, 0.20f), randRange(-0.18f, 0.18f), 0.26f, randRange(-0.18f, 0.18f), 0.68f, 0.90f, 1.0f, 0.62f, 0.085f, 0.85f, -1.2f, 0.52f)
+        }
+    }
+
+    private fun emitGeneralRoomPulseParticles(engine: KitchenGameEngine) {
+        val landmarks = LoftSceneLayout.landmarksForRoom(engine.activeRoomId)
+        for (i in 0 until 10) {
+            if (engine.slotPulse[i] > 0.55f) {
+                val targetId = (engine.activeRoomId - 1) * 10 + i + 1
+                val sp = landmarks.firstOrNull { it.locusId == targetId }?.spotlightPos ?: continue
+                emit(sp.x + randRange(-0.18f, 0.18f), sp.y + randRange(-0.10f, 0.20f), sp.z + randRange(-0.18f, 0.18f), randRange(-0.10f, 0.10f), 0.24f, randRange(-0.10f, 0.10f), 1.0f, 0.88f, 0.56f, 0.72f, 0.09f, 0.85f)
             }
         }
     }
@@ -306,8 +265,8 @@ class Loft3DParticles {
             vx = 0.04f + rng.nextFloat() * 0.05f,
             vy = randRange(-0.02f, 0.03f),
             vz = 0.03f + rng.nextFloat() * 0.04f,
-            r = 0.98f, g = 0.90f, b = 0.72f, alpha = 0.34f,
-            size = 0.055f + rng.nextFloat() * 0.035f,
+            r = 0.98f, g = 0.90f, b = 0.72f, alpha = 0.30f,
+            size = 0.052f + rng.nextFloat() * 0.030f,
             maxLife = maxLife,
             initialLife = if (initialRandomLife) rng.nextFloat() * maxLife else 0f
         )

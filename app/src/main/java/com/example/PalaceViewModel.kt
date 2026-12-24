@@ -35,14 +35,66 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
         val saved = storage.load()
         foleySoundEngine.setMuted(saved.isSfxMuted)
         gameEngine.targetAtmosphere = saved.atmosphere
+        gameEngine.onRoomChanged(saved.currentRoomId)
         _uiState.update { state ->
             state.copy(
+                currentRoomId = saved.currentRoomId,
                 progressMap = saved.progressMap,
                 streak = saved.streak,
                 isSfxMuted = saved.isSfxMuted,
                 atmosphere = saved.atmosphere
             )
         }
+    }
+
+    // --- 10-Room House Pathway Navigation ---
+
+    fun openHousePathway() {
+        _uiState.update { it.copy(showHousePathwaySheet = true) }
+    }
+
+    fun dismissHousePathway() {
+        _uiState.update { it.copy(showHousePathwaySheet = false) }
+    }
+
+    fun selectRoom(roomId: Int) {
+        val state = _uiState.value
+        val targetRoom = state.rooms.find { it.id == roomId } ?: return
+        if (targetRoom.id == state.currentRoomId) {
+            _uiState.update { it.copy(showHousePathwaySheet = false) }
+            return
+        }
+
+        findItSpeakJob?.cancel()
+        ttsManager.stop()
+        gameEngine.onRoomChanged(targetRoom.id)
+        storage.saveCurrentRoomId(targetRoom.id)
+
+        val currentMode = state.mode
+        _uiState.update { current ->
+            current.copy(
+                currentRoomId = targetRoom.id,
+                selectedExploreLocusId = null,
+                showHousePathwaySheet = false,
+                statusNotice = "${targetRoom.title} · ${targetRoom.spanishTitle}"
+            )
+        }
+
+        when (currentMode) {
+            PalaceMode.EXPLORE -> Unit
+            PalaceMode.WALK_RECALL -> startWalkSession(filter = defaultWalkFilter())
+            PalaceMode.FIND_IT -> startFindItSession()
+        }
+    }
+
+    fun goToNextRoom() {
+        val next = _uiState.value.nextRoom ?: return
+        selectRoom(next.id)
+    }
+
+    fun goToPreviousRoom() {
+        val prev = _uiState.value.previousRoom ?: return
+        selectRoom(prev.id)
     }
 
     fun selectMode(mode: PalaceMode) {
@@ -79,8 +131,8 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * Direct fixture tap on the 2D kitchen canvas:
-     * - Explore: triggers weighted spring physics, subtle particles, and foley SFX.
+     * Direct 3D fixture tap:
+     * - Explore: triggers spring physics, particles, and foley SFX.
      * - Walk & Recall: triggers hint or replays prop action once revealed.
      * - Find It: checks whether the learner located the spoken Spanish landmark.
      */
@@ -94,12 +146,16 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
                 foleySoundEngine.play(sound)
                 val actionFeedback = when (locusId) {
                     1 -> if (gameEngine.doorOpen) "Door opened · Tap Pin #1 to study" else "Door closed"
-                    2 -> if (gameEngine.windowOpen) "Shutters opened · Breeze entering" else "Shutters closed"
-                    3 -> if (gameEngine.fridgeOpen) "Fridge opened · Cold hum active" else "Fridge closed"
-                    4 -> if (gameEngine.stoveLit) "Burner lit · Copper pot warming" else "Burner off"
-                    5 -> if (gameEngine.sinkRunning) "Tap running · Basin filling" else "Tap turned off"
-                    6 -> if (gameEngine.coffeeWarm) "Espresso poured · Stoneware warm" else "Mug resting"
-                    else -> "${locus.landmark} · Tap Pin #${locus.id} to study"
+                    2 -> if (gameEngine.fridgeOpen) "Fridge opened · Cold hum active" else "Fridge closed"
+                    3 -> "Chair shifted · Tap Pin #3 to study"
+                    4 -> if (gameEngine.windowOpen) "Window opened · Breeze entering" else "Window closed"
+                    5 -> "Dining table · Tap Pin #5 to study"
+                    6 -> "Chef's knife · Tap Pin #6 to study"
+                    7 -> if (gameEngine.stoveLit) "Burner lit · Copper pot warming" else "Burner off"
+                    8 -> "Cobalt platter · Tap Pin #8 to study"
+                    9 -> if (gameEngine.sinkRunning) "Tap running · Basin filling" else "Tap turned off"
+                    10 -> if (gameEngine.coffeeWarm) "Espresso poured · Stoneware warm" else "Mug resting"
+                    else -> "${locus.landmark} · Tap Pin #${locus.roomOrder} to study"
                 }
                 _uiState.update { it.copy(statusNotice = actionFeedback) }
             }
@@ -283,6 +339,7 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
         val currentState = _uiState.value
         val session = currentState.walkSession
         val activeId = session.activeLocusId ?: return
+        val roomOrder = currentState.loci.find { it.id == activeId }?.roomOrder ?: activeId
 
         val existing = currentState.progressMap[activeId]
         val updatedProgress = SrsScheduler.evaluate(existing, activeId, grade)
@@ -303,7 +360,7 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
                 state.copy(
                     progressMap = updatedMap,
                     streak = resetStreak,
-                    statusNotice = "Queued Pin #$activeId for the end of this walk",
+                    statusNotice = "Queued Pin #$roomOrder for the end of this walk",
                     walkSession = session.copy(
                         queue = updatedQueue,
                         currentIndex = nextIndex,
@@ -414,7 +471,6 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
         val targetId = session.targetLocusId ?: return
 
         if (tappedLocus.id == targetId) {
-            // Correct spatial match! Play fixture animation + foley + classical harmonic
             val foley = gameEngine.triggerObject(tappedLocus.id, forceActive = true)
             foleySoundEngine.play(foley, volume = 0.85f)
 
@@ -450,7 +506,6 @@ class PalaceViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         } else {
-            // Gentle wrong-fixture nudge without breaking immersion
             gameEngine.triggerWrongGuessNudge()
             foleySoundEngine.play(FoleySound.SOFT_NUDGE, volume = 0.7f)
             _uiState.update { current ->

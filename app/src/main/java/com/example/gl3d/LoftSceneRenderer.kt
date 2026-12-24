@@ -11,10 +11,10 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * Real-time 60fps OpenGL ES 3.0 Renderer for LociLingo's Modern Architectural Loft Kitchen.
- * Handles smooth spring-damped orbital camera navigation, intimate per-landmark Close-Up camera
- * choreography, 3D ray-cast fixture picking, dynamic time-of-day multi-light shading, and live
- * 3D-to-2D screen projection for Compose SM-2 waypoint pins.
+ * Real-time 60fps OpenGL ES 3.0 Renderer for all 10 rooms of LociLingo's Modern Architectural
+ * Loft House. Handles responsive portrait & tablet overview framing, Spotlight Hint auto-framing
+ * (never getting stuck off-screen on corner fixtures like la taza), intimate close-ups,
+ * 3D ray-cast fixture picking, and live 3D-to-2D waypoint pin projection.
  */
 class LoftSceneRenderer(
     private val engine: KitchenGameEngine,
@@ -22,7 +22,10 @@ class LoftSceneRenderer(
 ) : GLSurfaceView.Renderer {
 
     private var program = 0
-    private var geometry: LoftKitchenGeometry? = null
+    private var drawContext: LoftDrawContext? = null
+    private var kitchenGeometry: LoftKitchenGeometry? = null
+    private var roomBuildersPart1: LoftRoomBuilders? = null
+    private var roomBuildersPart2: LoftRoomBuildersPart2? = null
     private val particles3D = Loft3DParticles()
 
     // Cached global shader uniform locations
@@ -52,8 +55,16 @@ class LoftSceneRenderer(
     private val invVpMatrix = FloatArray(16)
     private var viewportWidth = 1
     private var viewportHeight = 1
+    @Volatile
+    private var viewportAspect = 1f
 
-    // Smoothly interpolated Orbital Camera state
+    // Active room & camera target tracking
+    @Volatile
+    private var currentRoomId: Int = 1
+    @Volatile
+    private var isOverviewMode: Boolean = true
+    private var lastCameraGoalKey: String = ""
+
     private var targetPose: CameraPose = LoftSceneLayout.heroOverviewPose
     private var curTargetX = targetPose.target.x
     private var curTargetY = targetPose.target.y
@@ -62,7 +73,7 @@ class LoftSceneRenderer(
     private var curPitch = targetPose.pitchDeg
     private var curDist = targetPose.distance
 
-    // User manual orbit / zoom offsets (reset smoothly when focusing a landmark or hitting Reset)
+    // User manual orbit / zoom offsets
     @Volatile
     var userYawOffset = 0f
         private set
@@ -73,7 +84,7 @@ class LoftSceneRenderer(
     var userZoomScale = 1f
         private set
 
-    // Spotlight & Dimming targets (for Recall / Find It Spotlight Hint)
+    // Spotlight & Dimming targets (Recall / Find It Spotlight Hint)
     @Volatile
     private var spotlightLocusId: Int? = null
     @Volatile
@@ -86,20 +97,30 @@ class LoftSceneRenderer(
     private var lastFrameNanos = 0L
 
     fun updateSceneTarget(
+        roomId: Int,
         atmosphere: RoomAtmosphere,
         focusLocusId: Int?,
         spotlightId: Int?,
+        isSpotlightFraming: Boolean,
         dimAroundSpotlight: Boolean
     ) {
+        currentRoomId = roomId
+        engine.activeRoomId = roomId
         engine.targetAtmosphere = atmosphere
         spotlightLocusId = spotlightId
         dimSceneTarget = dimAroundSpotlight && spotlightId != null
 
-        val nextPose = focusLocusId?.let { LoftSceneLayout.get(it)?.closeUpPose }
-            ?: LoftSceneLayout.heroOverviewPose
-        if (nextPose != targetPose) {
+        val goalKey = "$roomId|${focusLocusId ?: -1}|${if (isSpotlightFraming) (spotlightId ?: -1) else -1}"
+        if (goalKey != lastCameraGoalKey) {
+            lastCameraGoalKey = goalKey
+            val nextPose = when {
+                focusLocusId != null -> LoftSceneLayout.get(focusLocusId)?.closeUpPose ?: LoftSceneLayout.heroOverviewPose
+                isSpotlightFraming && spotlightId != null -> LoftSceneLayout.spotlightFramingPose(roomId, spotlightId)
+                else -> LoftSceneLayout.heroOverviewPose
+            }
+            isOverviewMode = (focusLocusId == null && !(isSpotlightFraming && spotlightId != null))
             targetPose = nextPose
-            // Reset user manual orbit/zoom smoothly when gliding to a new focus pose
+            // Reset user manual orbit/zoom only when the camera goal changes so users can freely orbit afterward
             userYawOffset = 0f
             userPitchOffset = 0f
             userZoomScale = 1f
@@ -107,12 +128,12 @@ class LoftSceneRenderer(
     }
 
     fun applyUserOrbit(deltaYawDeg: Float, deltaPitchDeg: Float) {
-        userYawOffset = (userYawOffset + deltaYawDeg).coerceIn(-62f, 52f)
-        userPitchOffset = (userPitchOffset + deltaPitchDeg).coerceIn(-14f, 26f)
+        userYawOffset = (userYawOffset + deltaYawDeg).coerceIn(-68f, 68f)
+        userPitchOffset = (userPitchOffset + deltaPitchDeg).coerceIn(-14f, 28f)
     }
 
     fun applyUserZoom(zoomFactor: Float) {
-        userZoomScale = (userZoomScale / zoomFactor).coerceIn(0.48f, 1.38f)
+        userZoomScale = (userZoomScale / zoomFactor).coerceIn(0.48f, 1.45f)
     }
 
     fun resetUserCamera() {
@@ -126,7 +147,7 @@ class LoftSceneRenderer(
     }
 
     /**
-     * Thread-safe 3D ray-cast against all 10 architectural landmark AABBs.
+     * Thread-safe 3D ray-cast against the current room's 10 architectural landmark AABBs.
      */
     fun pickLandmarkAt(screenX: Float, screenY: Float): Int? {
         val invCopy = FloatArray(16)
@@ -139,15 +160,15 @@ class LoftSceneRenderer(
         }
         val (origin, dir) = LoftSceneLayout.screenPointToRay(screenX, screenY, w, h, invCopy) ?: return null
 
+        val landmarks = LoftSceneLayout.landmarksForRoom(currentRoomId)
         var bestId: Int? = null
         var bestDist = Float.MAX_VALUE
-        for (lm in LoftSceneLayout.landmarks) {
+        for (lm in landmarks) {
             val hitT = lm.hitBox.intersectRay(origin, dir)
-            if (hitT != null && hitT < bestDist) {
-                // Foreground smaller props (like Knife #9 on Table #7) have slight priority bias
-                val bias = if (lm.locusId == 9) -0.35f else 0f
-                if (hitT + bias < bestDist) {
-                    bestDist = hitT + bias
+            if (hitT != null) {
+                val biased = hitT + lm.pickBias
+                if (biased < bestDist) {
+                    bestDist = biased
                     bestId = lm.locusId
                 }
             }
@@ -184,7 +205,7 @@ class LoftSceneRenderer(
         uFocusPos = GLES30.glGetUniformLocation(program, "uFocusPos")
         uFocusRadius = GLES30.glGetUniformLocation(program, "uFocusRadius")
 
-        val geom = LoftKitchenGeometry(
+        val ctx = LoftDrawContext(
             box = LoftMeshBuilder.createUnitBox(),
             cylinder = LoftMeshBuilder.createCylinder(18),
             cone = LoftMeshBuilder.createCone(14),
@@ -192,8 +213,12 @@ class LoftSceneRenderer(
             hemisphere = LoftMeshBuilder.createSphere(10, 16, halfOnly = true),
             torus = LoftMeshBuilder.createTorus(0.50f, 0.11f, 22, 10)
         )
-        geom.bindUniforms(program)
-        geometry = geom
+        ctx.bindUniforms(program)
+        drawContext = ctx
+        kitchenGeometry = LoftKitchenGeometry(ctx)
+        roomBuildersPart1 = LoftRoomBuilders(ctx)
+        roomBuildersPart2 = LoftRoomBuildersPart2(ctx)
+
         particles3D.initGl()
         lastFrameNanos = System.nanoTime()
     }
@@ -203,11 +228,17 @@ class LoftSceneRenderer(
         val h = height.coerceAtLeast(1)
         GLES30.glViewport(0, 0, w, h)
         val aspect = w.toFloat() / h.toFloat()
-        val fov = if (aspect < 0.72f) 48f else 42f
+        viewportAspect = aspect
+        // Generous portrait FOV so far-left (#1) through far-right (#10) fit comfortably on phones
+        val fov = when {
+            aspect < 0.65f -> 53f
+            aspect < 0.80f -> 48f
+            else -> 42f
+        }
         synchronized(matrixLock) {
             viewportWidth = w
             viewportHeight = h
-            Matrix.perspectiveM(projectionMatrix, 0, fov, aspect, 0.15f, 45f)
+            Matrix.perspectiveM(projectionMatrix, 0, fov, aspect, 0.15f, 48f)
         }
     }
 
@@ -217,15 +248,20 @@ class LoftSceneRenderer(
         lastFrameNanos = now
         val dt = rawDt.coerceIn(0.001f, 0.05f)
 
-        // Advance 60fps spring-damper physics & 3D particles
         engine.step(dt)
         particles3D.step(dt, engine)
 
-        // Smooth camera interpolation toward target pose + user orbit/zoom
+        // Automatically pull back slightly in overview mode on tall portrait phones so all 10 fixtures remain visible
+        val portraitOverviewScale = if (isOverviewMode && viewportAspect < 0.72f) {
+            1f + (0.72f - viewportAspect) * 1.05f
+        } else {
+            1f
+        }
+
         val camLerp = (dt * 6.2f).coerceAtMost(1f)
-        val desiredYaw = (targetPose.yawDeg + userYawOffset).coerceIn(-55f, 78f)
+        val desiredYaw = (targetPose.yawDeg + userYawOffset).coerceIn(-68f, 78f)
         val desiredPitch = (targetPose.pitchDeg + userPitchOffset).coerceIn(6f, 52f)
-        val desiredDist = (targetPose.distance * userZoomScale).coerceIn(1.55f, 10.5f)
+        val desiredDist = (targetPose.distance * portraitOverviewScale * userZoomScale).coerceIn(1.55f, 12.2f)
 
         curTargetX += (targetPose.target.x - curTargetX) * camLerp
         curTargetY += (targetPose.target.y - curTargetY) * camLerp
@@ -234,7 +270,6 @@ class LoftSceneRenderer(
         curPitch += (desiredPitch - curPitch) * camLerp
         curDist += (desiredDist - curDist) * camLerp
 
-        // Subtle wrong-guess horizontal camera nudge for Find It mode
         val shakeYaw = sin(engine.wrongShakeTimer * 32f) * engine.wrongShakeTimer * 2.2f
         val effectivePose = CameraPose(
             target = Vec3(curTargetX, curTargetY, curTargetZ),
@@ -253,12 +288,12 @@ class LoftSceneRenderer(
             curFocusZ += (sp.z - curFocusZ) * camLerp
         }
 
-        // Dynamic Morning / Golden Hour / Evening Glow clear & atmosphere colors
         val g = engine.goldenBlend
-        val d = engine.duskBlend
-        val bgR = lerp(lerp(0.07f, 0.09f, g), 0.04f, d)
-        val bgG = lerp(lerp(0.08f, 0.07f, g), 0.05f, d)
-        val bgB = lerp(lerp(0.10f, 0.06f, g), 0.08f, d)
+        val dusk = engine.duskBlend
+        val isOutdoor = currentRoomId == 9
+        val bgR = if (isOutdoor) lerp(lerp(0.18f, 0.28f, g), 0.04f, dusk) else lerp(lerp(0.07f, 0.09f, g), 0.04f, dusk)
+        val bgG = if (isOutdoor) lerp(lerp(0.24f, 0.18f, g), 0.05f, dusk) else lerp(lerp(0.08f, 0.07f, g), 0.05f, dusk)
+        val bgB = if (isOutdoor) lerp(lerp(0.32f, 0.14f, g), 0.10f, dusk) else lerp(lerp(0.10f, 0.06f, g), 0.08f, dusk)
         GLES30.glClearColor(bgR, bgG, bgB, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
@@ -279,24 +314,35 @@ class LoftSceneRenderer(
             h = viewportHeight
         }
 
-        val geom = geometry ?: return
+        val kGeom = kitchenGeometry ?: return
+        val rPart1 = roomBuildersPart1 ?: return
+        val rPart2 = roomBuildersPart2 ?: return
         if (program == 0) return
 
         GLES30.glUseProgram(program)
         bindLightingUniforms(eye, bgR, bgG, bgB)
 
-        // Draw opaque architectural loft & 10 articulated 3D fixtures
-        geom.drawOpaqueScene(localVp, engine)
+        val roomId = currentRoomId
+        when (roomId) {
+            1 -> {
+                kGeom.drawOpaqueScene(localVp, engine)
+                kGeom.drawTranslucentScene(localVp, engine)
+            }
+            in 2..5 -> {
+                rPart1.drawOpaqueRoom(roomId, localVp, engine)
+                rPart1.drawTranslucentRoom(roomId, localVp, engine)
+            }
+            else -> {
+                rPart2.drawOpaqueRoom(roomId, localVp, engine)
+                rPart2.drawTranslucentRoom(roomId, localVp, engine)
+            }
+        }
 
-        // Draw translucent glass, window sunlight shafts, 3D gas flames, and running sink water
-        geom.drawTranslucentScene(localVp, engine)
-
-        // Draw 3D point-sprite particles (steam, frost, embers, bubbles, crumbs, golden dust)
         particles3D.draw(localVp, h)
 
-        // Project all 10 3D landmark anchor positions to screen coordinates for Compose SM-2 pins
-        val projected = ArrayList<ProjectedPin>(10)
-        for (lm in LoftSceneLayout.landmarks) {
+        val landmarks = LoftSceneLayout.landmarksForRoom(roomId)
+        val projected = ArrayList<ProjectedPin>(landmarks.size)
+        for (lm in landmarks) {
             val proj = LoftSceneLayout.projectPoint(lm.pinAnchor, localVp, w, h)
             if (proj != null) {
                 projected.add(
@@ -317,14 +363,14 @@ class LoftSceneRenderer(
         val g = engine.goldenBlend
         val d = engine.duskBlend
 
-        // Directional key sunlight shifts from high crisp Morning -> low raking Golden Hour -> cool moonlight Dusk
         val sunDirX = lerp(lerp(-0.45f, -0.78f, g), -0.35f, d)
         val sunDirY = lerp(lerp(0.76f, 0.34f, g), 0.65f, d)
         val sunDirZ = lerp(lerp(0.42f, 0.52f, g), 0.58f, d)
 
-        val sunR = lerp(lerp(1.18f, 1.38f, g), 0.24f, d)
-        val sunG = lerp(lerp(1.15f, 0.84f, g), 0.32f, d)
-        val sunB = lerp(lerp(1.06f, 0.46f, g), 0.55f, d)
+        val sunBoost = if (currentRoomId == 9) 1.25f else 1.0f
+        val sunR = lerp(lerp(1.18f, 1.38f, g), 0.24f, d) * sunBoost
+        val sunG = lerp(lerp(1.15f, 0.84f, g), 0.32f, d) * sunBoost
+        val sunB = lerp(lerp(1.06f, 0.46f, g), 0.55f, d) * sunBoost
 
         val skyR = lerp(lerp(0.42f, 0.48f, g), 0.14f, d)
         val skyG = lerp(lerp(0.48f, 0.36f, g), 0.18f, d)
@@ -334,8 +380,7 @@ class LoftSceneRenderer(
         val gndG = lerp(lerp(0.18f, 0.17f, g), 0.07f, d)
         val gndB = lerp(lerp(0.16f, 0.12f, g), 0.08f, d)
 
-        // Interior warm pendant & under-cabinet architectural lights intensify dramatically at Evening Glow
-        val warmStrength = lerp(lerp(0.68f, 0.92f, g), 1.72f, d)
+        val warmStrength = lerp(lerp(0.72f, 0.94f, g), 1.72f, d)
         val candleFlicker = 1f + sin(engine.elapsedSeconds * 7.5f) * 0.03f * d
 
         GLES30.glUniform1f(uTime, engine.elapsedSeconds)
@@ -347,37 +392,40 @@ class LoftSceneRenderer(
         GLES30.glUniform3f(uFogColor, fogR, fogG, fogB)
         GLES30.glUniform1f(uWarmLightStrength, warmStrength * candleFlicker)
 
-        // Point Light 0: Overhead warm glass pendants above the oak dining table
-        GLES30.glUniform3f(uPointPos0, -0.15f, 2.02f, 0.66f)
+        // Point Light 0: Overhead warm center pendant
+        GLES30.glUniform3f(uPointPos0, -0.15f, 2.25f, 0.45f)
         GLES30.glUniform3f(uPointColor0, 1.35f, 0.98f, 0.56f)
 
-        // Point Light 1: Under-shelf / Under-hood architectural warm task light over back counter
-        GLES30.glUniform3f(uPointPos1, 1.48f, 1.98f, -2.55f)
+        // Point Light 1: Back architectural wash light
+        GLES30.glUniform3f(uPointPos1, 1.48f, 2.05f, -2.45f)
         GLES30.glUniform3f(uPointColor1, 1.25f, 0.92f, 0.54f)
 
-        // Point Light 2: Dynamic interactive light (brightens active stove flame, fridge glow, or spotlight)
+        // Point Light 2: Dynamic interactive light or Spotlight highlight
         val focusIntensity = when {
-            curDimFactor > 0.05f -> 1.35f * curDimFactor
-            engine.stoveLit -> 1.15f
-            engine.doorOpen -> 0.85f
-            else -> 0.45f
+            curDimFactor > 0.05f -> 1.45f * curDimFactor
+            currentRoomId == 1 && engine.stoveLit -> 1.15f
+            currentRoomId == 1 && engine.doorOpen -> 0.85f
+            currentRoomId == 3 && engine.slotAnim[0] > 0.2f -> 1.25f
+            else -> 0.55f
         }
         val p2Pos = when {
-            curDimFactor > 0.05f -> Vec3(curFocusX, curFocusY + 0.55f, curFocusZ + 0.45f)
-            engine.stoveLit -> Vec3(0.65f, 1.15f, -2.42f)
-            engine.doorOpen -> Vec3(-3.45f, 1.35f, 1.15f)
-            else -> Vec3(2.95f, 1.45f, -0.35f)
+            curDimFactor > 0.05f -> Vec3(curFocusX, curFocusY + 0.65f, curFocusZ + 0.55f)
+            currentRoomId == 1 && engine.stoveLit -> Vec3(0.65f, 1.15f, -2.42f)
+            currentRoomId == 1 && engine.doorOpen -> Vec3(-3.45f, 1.35f, 1.15f)
+            currentRoomId == 3 -> Vec3(-3.20f, 0.95f, 0.55f)
+            else -> Vec3(2.85f, 1.55f, -0.35f)
         }
         val p2Col = when {
-            engine.stoveLit && curDimFactor <= 0.05f -> Vec3(1.1f, 0.65f, 0.25f)
-            else -> Vec3(1.05f, 0.85f, 0.58f)
+            (currentRoomId == 1 && engine.stoveLit || currentRoomId == 3) && curDimFactor <= 0.05f ->
+                Vec3(1.1f, 0.65f, 0.25f)
+            else -> Vec3(1.08f, 0.88f, 0.60f)
         }
         GLES30.glUniform3f(uPointPos2, p2Pos.x, p2Pos.y, p2Pos.z)
         GLES30.glUniform3f(uPointColor2, p2Col.x * focusIntensity, p2Col.y * focusIntensity, p2Col.z * focusIntensity)
 
         GLES30.glUniform1f(uDimFactor, curDimFactor)
         GLES30.glUniform3f(uFocusPos, curFocusX, curFocusY, curFocusZ)
-        GLES30.glUniform1f(uFocusRadius, 1.38f)
+        GLES30.glUniform1f(uFocusRadius, 1.55f)
     }
 
     private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t

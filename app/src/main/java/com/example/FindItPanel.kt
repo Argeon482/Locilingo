@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -214,6 +215,8 @@ fun FindItCompleteCard(
     firstTryHits: Int,
     totalCount: Int,
     streak: Int,
+    nextRoomTitle: String? = null,
+    onNextRoom: (() -> Unit)? = null,
     onPlayAgain: () -> Unit,
     onBackToExplore: () -> Unit,
     modifier: Modifier = Modifier
@@ -357,6 +360,29 @@ fun FindItCompleteCard(
                     Text(
                         text = stringResource(R.string.find_it_play_again),
                         style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+
+            if (nextRoomTitle != null && onNextRoom != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Button(
+                    onClick = onNextRoom,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("find_it_next_room_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.next_room_button, nextRoomTitle),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }

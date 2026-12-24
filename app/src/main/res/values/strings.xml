@@ -65,4 +65,12 @@
     <string name="find_it_play_again">Play Again</string>
     <string name="tts_unavailable_notice">Spanish voice unavailable on this device</string>
     <string name="requeued_notice">Queued for the end of this walk</string>
+    <string name="house_pathway_title">House Pathway</string>
+    <string name="house_pathway_subtitle">%1$d of %2$d words strong across 10 rooms</string>
+    <string name="house_pathway_close_cd">Close house pathway</string>
+    <string name="prev_room_cd">Previous room</string>
+    <string name="next_room_cd">Next room</string>
+    <string name="open_pathway_cd">Open 10-room house pathway</string>
+    <string name="next_room_button">Next: %1$s</string>
+    <string name="walk_complete_subtitle_room">All scheduled 3D anchors in %1$s have been reviewed.</string>
 </resources>

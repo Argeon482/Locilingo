@@ -86,6 +86,7 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun Loft3DViewport(
+    roomId: Int,
     loci: List<LocusItem>,
     progressMap: Map<Int, LocusProgress>,
     engine: KitchenGameEngine,
@@ -141,13 +142,16 @@ fun Loft3DViewport(
         mode == PalaceMode.FIND_IT -> findItSpotlightLocusId
         else -> null
     }
+    val isSpotlightFraming = mode == PalaceMode.FIND_IT && findItSpotlightLocusId != null
     val dimAroundSpotlight = spotlightLocusId != null
 
-    LaunchedEffect(atmosphere, cameraFocusLocusId, spotlightLocusId, dimAroundSpotlight) {
+    LaunchedEffect(roomId, atmosphere, cameraFocusLocusId, spotlightLocusId, isSpotlightFraming, dimAroundSpotlight) {
         renderer.updateSceneTarget(
+            roomId = roomId,
             atmosphere = atmosphere,
             focusLocusId = cameraFocusLocusId,
             spotlightId = spotlightLocusId,
+            isSpotlightFraming = isSpotlightFraming,
             dimAroundSpotlight = dimAroundSpotlight
         )
         userCameraModified = false
@@ -240,8 +244,9 @@ fun Loft3DViewport(
             PalaceMode.WALK_RECALL -> !isWalkCompleted
         }
 
+        val pinTouchPx = with(density) { 48.dp.toPx() }
+
         if (shouldRenderPins) {
-            val pinTouchPx = with(density) { 48.dp.toPx() }
             val nowMs = System.currentTimeMillis()
             val sortedPins = remember(projectedPins) { projectedPins.sortedByDescending { it.depth } }
 
@@ -271,6 +276,49 @@ fun Loft3DViewport(
                         )
                     }
                 )
+            }
+        }
+
+        // Clickable pulsing brass beacon ring in Find It mode when Spotlight Hint is active
+        if (mode == PalaceMode.FIND_IT && findItSpotlightLocusId != null) {
+            val spotlightProj = projectedPins.find { it.locusId == findItSpotlightLocusId && it.isVisible }
+            if (spotlightProj != null) {
+                val beaconSizePx = with(density) { 64.dp.toPx() }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = (spotlightProj.screenX - beaconSizePx / 2f).roundToInt(),
+                                y = (spotlightProj.screenY - beaconSizePx / 2f).roundToInt()
+                            )
+                        }
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .semantics {
+                            contentDescription = "Spotlighted fixture"
+                        }
+                        .testTag("find_it_spotlight_target")
+                        .clickable { onFurnitureTapped(findItSpotlightLocusId) }
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val expandingRadius = size.minDimension * (0.24f + pulseProgress * 0.25f)
+                        drawCircle(
+                            color = Color(0xFFE5B558).copy(alpha = (1f - pulseProgress) * 0.85f),
+                            radius = expandingRadius,
+                            style = Stroke(width = 2.4.dp.toPx())
+                        )
+                        drawCircle(
+                            color = Color(0xFFF6D98B).copy(alpha = 0.85f),
+                            radius = size.minDimension * 0.24f,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                        drawCircle(
+                            color = Color(0xFFE5B558).copy(alpha = 0.22f),
+                            radius = size.minDimension * 0.22f
+                        )
+                    }
+                }
             }
         }
 
@@ -352,7 +400,7 @@ private fun Loft3DWaypointPin(
             .size(48.dp)
             .graphicsLayer { alpha = pinAlpha }
             .semantics {
-                contentDescription = "Pin ${locus.id}: ${locus.landmark}"
+                contentDescription = "Pin ${locus.roomOrder}: ${locus.landmark}"
             }
             .testTag("locus_pin_${locus.id}")
             .then(
@@ -426,7 +474,7 @@ private fun Loft3DWaypointPin(
                 )
         ) {
             Text(
-                text = locus.id.toString(),
+                text = locus.roomOrder.toString(),
                 color = Color(0xFFF5F2EC),
                 fontSize = if (isActiveWalkPin) 14.sp else 12.sp,
                 fontWeight = FontWeight.SemiBold
